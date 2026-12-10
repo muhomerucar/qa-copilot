@@ -34,7 +34,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-007c85" alt="Lisans: MIT"></a>
 </p>
 
-Pilot öncesi aşamada. Her değişiklik otomatik testlerden, erişilebilirlik ve gizlilik kapılarından geçer; eklenti, testlerde Chromium'a yüklenip uçtan uca sınanır. Henüz canlı ortamda denenmeyenler gerçek bir Jira ve Xray sunucusu ile Google Gemini dışındaki bulut AI sağlayıcılarıdır; tam liste [Bilinen sınırlar](docs/gelistirici-rehberi.md#bilinen-sınırlar) bölümünde, sürüm değişiklikleri [sürüm notlarında](docs/surum-notlari/).
+**Son sürüm: [v0.4.6](docs/surum-notlari/v0.4.6.md).** Xray test koşumuna maskelenmiş bulgu paketini ekleyebilir, testi listeden seçebilir ve eklerin ulaştığını görebilirsin.
+
+Pilot öncesi aşamada. Her değişiklik otomatik testlerden, erişilebilirlik ve gizlilik kapılarından geçer; eklenti, testlerde Chromium'a yüklenip uçtan uca sınanır. Henüz canlı ortamda denenmeyenler gerçek bir Jira ve Xray sunucusu ile Google Gemini dışındaki bulut AI sağlayıcılarıdır; tam liste [Bilinen sınırlar](docs/gelistirici-rehberi.md#bilinen-sınırlar) bölümünde, eski sürümler [sürüm notlarında](docs/surum-notlari/).
 
 ## Kurulum yapmadan dene
 

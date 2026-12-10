@@ -31,24 +31,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # README, kılavuz, sürüm notu ve etiket eklenti sürümüyle aynı olmadan yayın çıkmaz
+      - name: Verify version info (README, guide, release notes, tag)
+        run: pnpm release:check
+
       # Yayın, kalite kapıları geçmeden çıkmaz
       - name: Typecheck, unit tests, eval and license gate
         run: pnpm typecheck && pnpm test && pnpm eval && pnpm license:check
-
-      # Etiket ile manifest ve package.json sürümleri aynı olmalı: pilot kullanıcı Ayarlar'da gördüğü sürümü bildirir
-      - name: Verify tag matches extension versions
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          MV=$(node -p "require('./apps/extension/public/manifest.json').version")
-          PV=$(node -p "require('./apps/extension/package.json').version")
-          if [ "$MV" != "$PV" ]; then
-            echo "manifest.json ($MV) ile apps/extension/package.json ($PV) sürümleri uyuşmuyor."
-            exit 1
-          fi
-          if [ "v$MV" != "$GITHUB_REF_NAME" ]; then
-            echo "Etiket ($GITHUB_REF_NAME) manifest sürümüyle (v$MV) uyuşmuyor; önce manifest.json ve package.json sürümünü güncelle."
-            exit 1
-          fi
 
       - name: Build and pack extension
         run: pnpm pack:ext

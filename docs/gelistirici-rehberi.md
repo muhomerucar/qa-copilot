@@ -43,7 +43,7 @@ docker run --rm -p 127.0.0.1:8787:8787 -e JIRA_ALLOWED_ORIGINS="https://jira.exa
 | Yol | Ne yapılır? | Durum |
 | :--- | :--- | :--- |
 | **Hazır zip (yerel)** | `pnpm pack:ext` → `release/qa-copilot-extension-v<sürüm>.zip` üretir. Zip'i diğer bilgisayara kopyala, aç, `chrome://extensions` → Geliştirici modu → *Paketlenmemiş öğe yükle* → açılan klasörü seç. | Hazır |
-| **GitHub Release** | `v*` etiketi atılınca (`git tag v<sürüm> && git push origin v<sürüm>`) `release.yml` kalite kapılarını koşup zip'i Release olarak yayınlar. Diğer bilgisayarda yalnızca Release'ten zip'i indir. | Yayında ([son sürüm](https://github.com/muhomerucar/qa-copilot/releases/latest)) |
+| **GitHub Release** | Önce `pnpm release:check` ile README, kılavuz ve sürüm notunun yeni sürümü taşıdığını doğrula. `v*` etiketi atılınca (`git tag v<sürüm> && git push origin v<sürüm>`) `release.yml` kalite kapılarını koşup zip'i Release olarak yayınlar. Diğer bilgisayarda yalnızca Release'ten zip'i indir. | Yayında ([son sürüm](https://github.com/muhomerucar/qa-copilot/releases/latest)) |
 | **Web paneli adresi** | [Web demosunu aç](https://muhomerucar.github.io/qa-copilot/) ve **Örnek vakayla dene** düğmesini seç. | Yayında. `main`'de CI yeşil bitince `pages.yml` CI'ın test ettiği commit'i otomatik yayınlar; Actions'tan elle de tetiklenebilir. |
 
 > Kurumsal bilgisayarlarda *Geliştirici modu* BT politikasıyla kapalı olabilir; bu durumda paketlenmemiş eklenti yüklenemez. Pilot katılımcılarına [Pilot Katılımcı Rehberi](pilot-rehberi.md)'ni ver.

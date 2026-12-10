@@ -33,4 +33,5 @@ UI değişikliği yapmadan önce `.agents/skills/qa-copilot-design/SKILL.md` dos
 
 ## 5. Geliştirme Ritmi (Spec-First & Öğretici Yaklaşım)
 * Önce tip/Zod sözleşmesi + test senaryoları yazılır, sonra implementasyon yapılır.
+* **Sürüm geçişinde zorunlu (istisnasız):** her yeni sürümde `README.md` gözden geçirilip güncellenir ve sürüm bilgisi her yerde yeni sürüme taşınır. `pnpm release:check` yeşil olmadan sürüm commit'i ya da etiketi atılmaz; kapı CI ve Release'de de koşar. Adımlar: `qa-copilot-release-verify` §3.
 * Her görev bitiminde: `pnpm typecheck`, `pnpm test` ve yeni bağımlılık varsa `pnpm license:check` çalıştırılıp yeşil olduğu doğrulanır.

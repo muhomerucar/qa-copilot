@@ -45,8 +45,14 @@ Değişikliğin kapsamına göre aşağıdaki kapıları sırayla çalıştır v
 * **Push kuralı:** `docs/ajan-koordinasyonu.md` uyarınca kullanıcı açıkça istemedikçe `git push` yapma.
 * **Devir notu:** İşi bitirince `docs/ajan-koordinasyonu.md` tablosunu (son çalışan, son commit, durum, açık iş, sıradaki) ve gerekiyorsa `docs/06-iyilestirme-plani.md` durumunu güncelle.
 * **Kullanıcı push istediğinde:** `git push origin main` sonrası `gh run list --limit 1` + `gh run watch <id> --exit-status` ile canlı GitHub Actions CI koşusunun (Docker konteyner smoke dahil) `success` olduğunu doğrula.
-* **Sürüm yayını:** Etiket atmadan önce `apps/extension/package.json` + `public/manifest.json` sürümünü yükselt (`release.yml` eşleşmeyi doğrular) ve indirme talimatlarındaki sabit sürümü güncelle: `docs/kullanim-kilavuzu.md` (`qa-copilot-extension-v<sürüm>.zip`). `README.md` ve `docs/pilot-rehberi.md` sürüm yazmaz (`v<sürüm>`). Kullanıcıya dönük sürüm notunu `docs/surum-notlari/v<sürüm>.md` olarak yaz: `release.yml` dosya varsa onu Release gövdesine koyar (otomatik değişiklik listesi altına eklenir). Önce son **yayınlanmış** etiketi doğrula (`gh release list --limit 3`); atlanan sürümün içeriği notta yer alır.
-* **README kısa bir tanıtımdır:** yeni yetenek, kapı, ortam değişkeni ve sınır ayrıntısı `docs/gelistirici-rehberi.md`'ye yazılır; README yalnızca kullanıcının fark edeceği bir değişiklikte (akış, kurulum, gizlilik vaadi) ve ekran görüntüleri eskidiğinde güncellenir.
+* **Sürüm yayını (zorunlu liste, kullanıcı kararı 10 Ara 2026):** aşağıdakilerin tümü aynı sürüm hazırlığında yapılır; biri eksikse sürüm hazır sayılmaz. Önce son **yayınlanmış** etiketi doğrula (`gh release list --limit 3`); atlanan sürümün içeriği notta yer alır.
+  1. **Sürüm numarası:** `apps/extension/package.json` + `public/manifest.json`.
+  2. **README.md:** "Durum" bölümündeki `**Son sürüm: [v<sürüm>](docs/surum-notlari/v<sürüm>.md).**` satırı ve bu sürümün öne çıkan yeniliği (tek cümle). Ardından son etiketten bu yana değişenlere bak (`git diff --stat v<önceki>..HEAD`): değişen bir akışı anlatan metin, `alt` metni ve `docs/assets/` görseli de yenilenir (`qa-copilot-readme-showcase`).
+  3. **Sürüm notu:** `docs/surum-notlari/v<sürüm>.md`; `release.yml` onu Release gövdesine koyar (otomatik değişiklik listesi altına eklenir).
+  4. **Kılavuz:** `docs/kullanim-kilavuzu.md` indirme adımı (`qa-copilot-extension-v<sürüm>.zip`). `docs/pilot-rehberi.md` sürüm yazmaz (`v<sürüm>`).
+  5. **Durum:** `docs/06-iyilestirme-plani.md` sürüm kapsamı.
+  6. **`pnpm release:check`** yeşil: 1–4'ün sürümünü denetler, CI ve Release'de de koşar. README metninin ve görsellerinin güncelliğini ölçemez; 2. maddeyi gözle doğrula.
+* **README kısa bir tanıtımdır:** yeni yetenek, kapı, ortam değişkeni ve sınır ayrıntısı `docs/gelistirici-rehberi.md`'ye yazılır; README her sürümde (yukarıdaki liste, 2. madde), sürüm arasında ise yalnızca kullanıcının fark edeceği bir değişiklikte (akış, kurulum, gizlilik vaadi) ve ekran görüntüleri eskidiğinde güncellenir.
 
 ---
 

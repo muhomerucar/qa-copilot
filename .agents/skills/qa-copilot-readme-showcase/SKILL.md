@@ -7,7 +7,7 @@ description: QA Co-Pilot'un README.md dosyasını ya da docs/assets/ altındaki 
 
 README, ürünün ilk ekranıdır. Uygulamadaki Zero-Confusion kuralı (`AGENTS.md` §4) burada da geçerlidir: okur 3 saniyede **ne olduğunu, neye benzediğini ve ilk tıklayacağı yeri** görür. Bu skill bir sunum düzeni tarif eder; metin kuralları için `qa-copilot-tr-copy`, görsel kimlik için `qa-copilot-design` §13 ve [`DESIGN.md`](../../../DESIGN.md), commit ve devir için `qa-copilot-release-verify` geçerlidir.
 
-> README kısa bir tanıtımdır (`qa-copilot-release-verify` §3). Yeni yetenek, kapı, ortam değişkeni ve sınır ayrıntısı `docs/gelistirici-rehberi.md`'ye yazılır. README yalnızca kullanıcının fark edeceği bir değişiklikte ve ekran görüntüleri eskidiğinde güncellenir.
+> README kısa bir tanıtımdır (`qa-copilot-release-verify` §3). Yeni yetenek, kapı, ortam değişkeni ve sınır ayrıntısı `docs/gelistirici-rehberi.md`'ye yazılır. README her sürümde (zorunlu, `qa-copilot-release-verify` §3), arada ise kullanıcının fark edeceği bir değişiklikte ve ekran görüntüleri eskidiğinde güncellenir.
 
 ---
 
@@ -208,7 +208,7 @@ Hero kompozisyonu, bento illüstrasyonu ve akış diyagramı `DESIGN.md` §1–2
 * Yazılan her yetenek için bir dayanak bulunur: kodda bir yol, bir test ya da `docs/surum-notlari/v<sürüm>.md` içinde bir satır. Bulunamıyorsa yazılmaz.
 * Yalnızca `main`'de olan ama yayımlanmamış bir yetenek "yakında" diye yazılmaz; yayımlanınca eklenir.
 * Desteklenen tarayıcılar, kısayollar (`Alt+Shift+B` / `⌥⇧B`) ve dosya türleri koddan ve kullanım kılavuzundan doğrulanır.
-* Sürüm numarası README'ye yazılmaz (`v<sürüm>` biçimi; `qa-copilot-release-verify` §3).
+* Sürüm numarası README'de yalnızca Durum bölümündeki `**Son sürüm: …**` satırında yazılır ve her sürümde güncellenir (`pnpm release:check` denetler; `qa-copilot-release-verify` §3). Başka yerde `v<sürüm>` biçimi kullanılır.
 
 ### 6.3 Durum, Bilinen sınırlar ve Lisans
 
