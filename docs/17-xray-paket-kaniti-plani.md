@@ -1,6 +1,6 @@
 # Xray koşumuna paket kanıtı: uygulama planı
 
-**Tarih:** 10 Aralık 2026 · **Kaynak:** docs/16 sonrası öneri 5 (kullanıcı seçimi) · **Durum:** uygulanacak · **Sürüm:** sürüm numarası verilmez; bir sonraki sürüm notuna girer
+**Tarih:** 10 Aralık 2026 · **Kaynak:** docs/16 sonrası öneri 5 (kullanıcı seçimi) · **Durum:** uygulandı, v0.4.6 ile yayımlandı; gerçek Xray Data Center doğrulaması bekliyor
 
 ## 1. Amaç
 

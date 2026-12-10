@@ -50,8 +50,8 @@ Değişikliğin kapsamına göre aşağıdaki kapıları sırayla çalıştır v
   2. **README.md:** "Durum" bölümündeki `**Son sürüm: [v<sürüm>](docs/surum-notlari/v<sürüm>.md).**` satırı ve bu sürümün öne çıkan yeniliği (tek cümle). Ardından son etiketten bu yana değişenlere bak (`git diff --stat v<önceki>..HEAD`): değişen bir akışı anlatan metin, `alt` metni ve `docs/assets/` görseli de yenilenir (`qa-copilot-readme-showcase`).
   3. **Sürüm notu:** `docs/surum-notlari/v<sürüm>.md`; `release.yml` onu Release gövdesine koyar (otomatik değişiklik listesi altına eklenir).
   4. **Kılavuz:** `docs/kullanim-kilavuzu.md` indirme adımı (`qa-copilot-extension-v<sürüm>.zip`). `docs/pilot-rehberi.md` sürüm yazmaz (`v<sürüm>`).
-  5. **Durum:** `docs/06-iyilestirme-plani.md` sürüm kapsamı.
-  6. **`pnpm release:check`** yeşil: 1–4'ün sürümünü denetler, CI ve Release'de de koşar. README metninin ve görsellerinin güncelliğini ölçemez; 2. maddeyi gözle doğrula.
+  5. **Durum künyeleri:** `docs/06-iyilestirme-plani.md` sürüm kapsamı, README "Durum" paragrafı ve bu sürümde yayımlanan işin belgesindeki `**Durum:**` satırı ("uygulanacak" ya da "yayın bekliyor" → "v<sürüm> ile yayımlandı"; kalan doğrulama varsa yazılır). Tarama: `grep -nE "\*\*Durum:\*\*" docs/*.md`.
+  6. **`pnpm release:check`** yeşil: 1–4'ün sürümünü denetler, CI ve Release'de de koşar. README metninin, görsellerinin ve durum künyelerinin güncelliğini ölçemez; 2. ve 5. maddeyi gözle doğrula.
 * **README kısa bir tanıtımdır:** yeni yetenek, kapı, ortam değişkeni ve sınır ayrıntısı `docs/gelistirici-rehberi.md`'ye yazılır; README her sürümde (yukarıdaki liste, 2. madde), sürüm arasında ise yalnızca kullanıcının fark edeceği bir değişiklikte (akış, kurulum, gizlilik vaadi) ve ekran görüntüleri eskidiğinde güncellenir.
 
 ---

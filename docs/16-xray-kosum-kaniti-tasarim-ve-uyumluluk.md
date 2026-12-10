@@ -1,6 +1,6 @@
 # Xray koşum kanıtı: tasarım denetimi ve uyumluluk analizi
 
-**Tarih:** 10 Aralık 2026 · **Kapsam:** PR #1 ile `main`'e giren **Koşum kanıtı** ekranı (`a6f1926`) ve bu analizdeki düzeltmeler · **Durum:** sürüm öncesi
+**Tarih:** 10 Aralık 2026 · **Kapsam:** PR #1 ile `main`'e giren **Koşum kanıtı** ekranı (`a6f1926`) ve bu analizdeki düzeltmeler · **Durum:** v0.4.5 ile yayımlandı, uyumluluk bölümü v0.4.6'ya göre güncel; gerçek Xray Data Center doğrulaması bekliyor
 
 v0.4.4'ten sonra arayüze giren tek yenilik bu ekran. Bu belge, ekranı `qa-copilot-design` öz-denetiminden (CLARIFY → DISTILL → CRITIQUE → POLISH) geçirir ve mevcut ürünle, tarayıcılarla, Jira/Xray ile uyumunu çıkarır. Ölçüm ve ekran görüntüleri gerçek eklentiden (headless Chromium, 320 / 420 / 1280 px, açık ve koyu tema) alındı.
 

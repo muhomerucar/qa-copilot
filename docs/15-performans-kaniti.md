@@ -1,6 +1,6 @@
 # 15 — Performans kanıtı (tasarım)
 
-**Durum:** Uygulandı (v0.4.4 kapsamı, yayın bekliyor) · 10 Aralık 2026. Commit'ler: `46b7895` (sözleşme), `16beaa0` (ölçüm, maskeleme, Yakala satırı, rapor/Jira, HAR), `5604e9a` (istem 1.4.0 ve eval).
+**Durum:** Uygulandı, v0.4.4 ile yayımlandı · 10 Aralık 2026. Commit'ler: `46b7895` (sözleşme), `16beaa0` (ölçüm, maskeleme, Yakala satırı, rapor/Jira, HAR), `5604e9a` (istem 1.4.0 ve eval).
 **Sorun:** "Sayfa yavaş", "butona basınca bekletiyor" bulguları bugün testçinin sözüne dayanıyor. Geliştirici "bende hızlı" der, bulgu kapanır. Eklenti zaten istek sürelerini topluyor ama bunları performans kanıtı olarak sunmuyor.
 **Hedef:** Kayıt sırasında ölçülen sayıları, kimin baktığından bağımsız okunabilir bir kanıta çevirmek: *ne yavaştı, ne kadar, hangi adımda*.
 
