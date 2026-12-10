@@ -34,7 +34,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-007c85" alt="Lisans: MIT"></a>
 </p>
 
-Pilot öncesi aşamada. Her değişiklik otomatik testlerden, erişilebilirlik ve gizlilik kapılarından geçer; eklenti, testlerde Chromium'a yüklenip uçtan uca sınanır. Henüz canlı ortamda denenmeyenler gerçek bir Jira sunucusu ve Google Gemini dışındaki bulut AI sağlayıcılarıdır; tam liste [Bilinen sınırlar](docs/gelistirici-rehberi.md#bilinen-sınırlar) bölümünde, sürüm değişiklikleri [sürüm notlarında](docs/surum-notlari/).
+Pilot öncesi aşamada. Her değişiklik otomatik testlerden, erişilebilirlik ve gizlilik kapılarından geçer; eklenti, testlerde Chromium'a yüklenip uçtan uca sınanır. Henüz canlı ortamda denenmeyenler gerçek bir Jira ve Xray sunucusu ile Google Gemini dışındaki bulut AI sağlayıcılarıdır; tam liste [Bilinen sınırlar](docs/gelistirici-rehberi.md#bilinen-sınırlar) bölümünde, sürüm değişiklikleri [sürüm notlarında](docs/surum-notlari/).
 
 ## Kurulum yapmadan dene
 
@@ -61,6 +61,18 @@ Web demosunda **Örnek vakayla dene** düğmesini seç. Tüm veriler kendi taray
 3. **Bulgu Kaydı.** Başlığı ve adımları düzenler, **Raporu kopyala** ile panoya alır ya da maskelenmiş `.zip` paketini indirirsin. Göndermeden önce neyin gideceği tek kartta yazar.
 
 </details>
+
+### Yavaşlık da kanıt olur
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/performans-koyu.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/performans.png">
+    <img src="docs/assets/performans.png" alt="Yakala adımındaki Performans satırı: Ödemeyi tamamla tıklamasından sonra 3,6 saniye bekleme ve en yavaş istek kötü, sayfanın açılış ölçümü iyi olarak işaretli" width="388">
+  </picture>
+</p>
+
+Eklentiyle kayıt yaparken bir tıklamadan sonraki bekleme, en yavaş istek ve sayfanın açılış ölçümleri **Performans** satırında iyi, iyileştirilmeli ya da kötü olarak görünür. Satırı seçili bırakırsan bu ölçümler rapora ve Jira'ya ayrı bir bölüm olarak girer.
 
 ## Neden QA Co-Pilot?
 
@@ -117,7 +129,15 @@ Bulgu kaydını Jira Data Center veya Jira Cloud'a doğrudan gönderebilirsin. *
 
 ### Xray test koşumuna kanıt ekle
 
-Eklentideki **Koşum kanıtı** sekmesinden Jira Data Center’daki mevcut bir Xray test koşumuna ekran görüntüsü ekleyebilir ve sonucunu güncelleyebilirsin.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kosum-kaniti-koyu.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/kosum-kaniti.png">
+    <img src="docs/assets/kosum-kaniti.png" alt="Eklentide Koşum kanıtı sekmesi: Koşum kaydı ve Test kaydı alanları dolu, Koşum sonucu Başarısız, altında test edilen sayfanın ekran görüntüsü ve Koşuma kaydet düğmesi" width="360">
+  </picture>
+</p>
+
+Jira Data Center'a bağlıysan eklentide **Koşum kanıtı** sekmesi açılır. Test ettiğin sekmenin ekran görüntüsünü alır, gerekirse **Gizle veya vurgula** ile düzenler ve Xray'deki mevcut bir test koşumuna eklersin; sonucu **Geçti** ya da **Başarısız** olarak da güncelleyebilirsin. Xray Cloud desteklenmez.
 
 Bağlantı, görsel düzenleme ve kayıt adımları için [kullanım kılavuzuna bak](docs/kullanim-kilavuzu.md#xray-test-koşumuna-kanıt-ekleme).
 
