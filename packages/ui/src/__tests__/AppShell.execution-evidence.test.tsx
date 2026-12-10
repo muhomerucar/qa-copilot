@@ -19,7 +19,7 @@ const captureResult = {
   file: { id: 'shot-1', name: 'shot.png', kind: 'screenshot' as const, mimeType: 'image/png', sizeBytes: 68, dataUrl: `data:image/png;base64,${png}` },
 };
 
-function setup(prefs: Partial<UiPreferences> = {}) {
+function setup(prefs: Partial<UiPreferences> = {}, hasPat = true) {
   const captureExecutionScreenshot = vi.fn<NonNullable<HostBridge['captureExecutionScreenshot']>>().mockResolvedValue(captureResult);
   const saveExecutionEvidence = vi.fn<NonNullable<JiraHostBridge['saveExecutionEvidence']>>()
     .mockResolvedValue({ executionKey: 'QA-10', scenarioKey: 'QA-20', outcome: 'FAIL' });
@@ -32,7 +32,7 @@ function setup(prefs: Partial<UiPreferences> = {}) {
     requestSitePermission,
     loadPreferences: () => ({ ...DEFAULT_UI_PREFERENCES, jiraBaseUrl: 'https://jira.example.test', ...prefs }),
     copyText: vi.fn(), downloadBinary: vi.fn(), savePreferences: vi.fn(),
-    jira: { saveExecutionEvidence, hasSessionPat: vi.fn(), setSessionPat: vi.fn(), clearSessionPat: vi.fn(),
+    jira: { saveExecutionEvidence, hasSessionPat: vi.fn().mockResolvedValue(hasPat), setSessionPat: vi.fn(), clearSessionPat: vi.fn(),
       testConnection: vi.fn(), fetchCreateMeta: vi.fn(), submitIssue: vi.fn(), retryArtifacts: vi.fn() },
   }} />);
   return { captureExecutionScreenshot, saveExecutionEvidence, requestSitePermission, startSession, unmount };
@@ -62,8 +62,8 @@ it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görün
   finding.focus();
   await user.keyboard('{ArrowRight}');
   expect(execution).toHaveFocus();
-  await user.type(screen.getByLabelText('Execution ID'), 'qa-10');
-  await user.type(screen.getByLabelText('Senaryo ID'), 'QA-20');
+  await user.type(screen.getByLabelText('Koşum kaydı'), 'qa-10');
+  await user.type(screen.getByLabelText('Test kaydı'), 'QA-20');
   await user.selectOptions(screen.getByLabelText('Koşum sonucu'), 'FAIL');
   await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
   await user.click(await screen.findByRole('button', { name: 'Gizle veya vurgula' }));
@@ -73,7 +73,7 @@ it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görün
   await user.click(finding);
   expect(screen.getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
   await user.click(execution);
-  expect(screen.getByLabelText('Execution ID')).toHaveValue('qa-10');
+  expect(screen.getByLabelText('Koşum kaydı')).toHaveValue('qa-10');
   await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
   await waitFor(() => expect(saveExecutionEvidence).toHaveBeenCalledWith({ target: 'data-center', baseUrl: 'https://jira.example.test' }, {
     executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'FAIL',
@@ -83,7 +83,7 @@ it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görün
       data: editedPng,
     }],
   }));
-  expect(await screen.findByText('QA-10 / QA-20 koşumunda 1 görüntü kayıtlı. Sonuç Fail olarak kaydedildi.')).toBeVisible();
+  expect(await screen.findByText('QA-10 / QA-20 koşumunda 1 görüntü kayıtlı. Sonuç “Başarısız” olarak kaydedildi.')).toBeVisible();
   expect(startSession).not.toHaveBeenCalled();
   expect(captureExecutionScreenshot).toHaveBeenCalledOnce();
 });
@@ -114,8 +114,8 @@ it('izin ve gönderim hatasından sonra taslakla yeniden dener', async () => {
   await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
   await user.click(await screen.findByRole('button', { name: 'Site izni ver' }));
   expect(requestSitePermission).toHaveBeenCalledWith({ refreshRecording: false });
-  await user.type(screen.getByLabelText('Execution ID'), 'QA-10');
-  await user.type(screen.getByLabelText('Senaryo ID'), 'QA-20');
+  await user.type(screen.getByLabelText('Koşum kaydı'), 'QA-10');
+  await user.type(screen.getByLabelText('Test kaydı'), 'QA-20');
   const submit = screen.getByRole('button', { name: 'Koşuma kaydet' });
   await user.click(submit);
   expect(await screen.findByRole('alert')).toHaveTextContent('Koşum bulunamadı.');
@@ -129,9 +129,9 @@ it('belirsiz yükleme sonrası düzenleyince önceki koşumu gösterir ve yeni s
   saveExecutionEvidence.mockRejectedValueOnce(new Error('Kaydın sonucu doğrulanamadı.'));
   const user = userEvent.setup();
   await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
-  const execution = screen.getByLabelText('Execution ID');
+  const execution = screen.getByLabelText('Koşum kaydı');
   await user.type(execution, 'QA-10');
-  await user.type(screen.getByLabelText('Senaryo ID'), 'QA-20');
+  await user.type(screen.getByLabelText('Test kaydı'), 'QA-20');
   await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
   const submit = screen.getByRole('button', { name: 'Koşuma kaydet' });
   await user.click(submit);
@@ -149,4 +149,26 @@ it('belirsiz yükleme sonrası düzenleyince önceki koşumu gösterir ve yeni s
   expect(edited.filename).not.toBe(original.filename);
   expect(edited.data).toBe(editedPng);
   expect(warning).toBeVisible();
+});
+
+it('erişim anahtarı yoksa kaydetmeden önce söyler ve Ayarlar’a götürür', async () => {
+  const { saveExecutionEvidence } = setup({}, false);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  expect(await screen.findByText(/Kaydetmek için Jira erişim anahtarı gerekir/)).toBeVisible();
+  await user.type(screen.getByLabelText('Koşum kaydı'), 'QA-10');
+  await user.type(screen.getByLabelText('Test kaydı'), 'QA-20');
+  await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
+  expect(await screen.findByRole('button', { name: 'Koşuma kaydet' })).toBeDisabled();
+  expect(saveExecutionEvidence).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Ayarlar’dan bağlan' }));
+  expect(await screen.findByRole('heading', { name: 'Ayarlar' })).toBeVisible();
+});
+
+it('sonuç seçenekleri Türkçedir, Xray’e PASS/FAIL olarak gider', async () => {
+  setup();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  const options = [...(screen.getByLabelText('Koşum sonucu') as HTMLSelectElement).options].map((o) => [o.value, o.text]);
+  expect(options).toEqual([['keep', 'Mevcut sonucu koru'], ['PASS', 'Geçti'], ['FAIL', 'Başarısız']]);
 });

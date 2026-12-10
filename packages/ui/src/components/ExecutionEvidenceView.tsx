@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { Camera } from 'lucide-react';
 import { MAX_BUNDLE_SCREENSHOTS, type EvidenceFile } from '@qa-copilot/core';
 import { ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionOutcomeSchema, type ExecutionOutcome } from '@qa-copilot/jira-kit';
@@ -16,9 +16,15 @@ interface ExecutionEvidenceViewProps {
   bridge: HostBridge;
   prefs: UiPreferences;
   notify: (message: string) => void;
+  /** Sekme görünür mü: Ayarlar'dan dönünce bağlantı yeniden kontrol edilir. */
+  active?: boolean;
+  onOpenSettings?: () => void;
 }
 
-export function ExecutionEvidenceView({ bridge, prefs, notify }: ExecutionEvidenceViewProps) {
+/** Arayüzdeki Türkçe sonuç adı; Xray'e PASS/FAIL olarak gider. */
+const OUTCOME_LABELS: Record<Exclude<ExecutionOutcome, 'keep'>, string> = { PASS: 'Geçti', FAIL: 'Başarısız' };
+
+export function ExecutionEvidenceView({ bridge, prefs, notify, active = true, onOpenSettings }: ExecutionEvidenceViewProps) {
   const fieldsId = useId();
   const [executionId, setExecutionId] = useState('');
   const [scenarioId, setScenarioId] = useState('');
@@ -35,7 +41,21 @@ export function ExecutionEvidenceView({ bridge, prefs, notify }: ExecutionEviden
   const validExecution = ExecutionIssueIdSchema.safeParse(executionId).success;
   const validScenario = ExecutionIssueIdSchema.safeParse(scenarioId).success;
   const connectionReady = prefs.jiraTarget === 'data-center' && Boolean(prefs.jiraBaseUrl.trim());
-  const canSave = connectionReady && validExecution && validScenario && hasScreenshots;
+  const conn = useMemo<JiraConnectionSettings>(() => ({
+    target: prefs.jiraTarget,
+    baseUrl: prefs.jiraBaseUrl.trim(),
+    ...(prefs.jiraGatewayUrl.trim() ? { gatewayUrl: prefs.jiraGatewayUrl.trim() } : {}),
+    ...(prefs.jiraEmail.trim() ? { email: prefs.jiraEmail.trim() } : {}),
+  }), [prefs.jiraTarget, prefs.jiraBaseUrl, prefs.jiraGatewayUrl, prefs.jiraEmail]);
+  // null: henüz bilinmiyor. Erişim anahtarı yoksa kaydetmeden önce söylenir (kaydette sürpriz hata yok).
+  const [hasPat, setHasPat] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!active || !connectionReady || !bridge.jira) return undefined;
+    let alive = true;
+    Promise.resolve(bridge.jira.hasSessionPat(conn)).then((found) => { if (alive) setHasPat(found); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [active, bridge.jira, conn, connectionReady]);
+  const canSave = connectionReady && hasPat !== false && validExecution && validScenario && hasScreenshots;
   const needsPermission = permissionNeeded && Boolean(bridge.requestSitePermission);
 
   async function capture() {
@@ -80,18 +100,12 @@ export function ExecutionEvidenceView({ bridge, prefs, notify }: ExecutionEviden
       setError('Görüntüler gönderilemedi. Birkaç görüntüyü kaldırıp tekrar dene.');
       return;
     }
-    const conn: JiraConnectionSettings = {
-      target: prefs.jiraTarget,
-      baseUrl: prefs.jiraBaseUrl.trim(),
-      ...(prefs.jiraGatewayUrl.trim() ? { gatewayUrl: prefs.jiraGatewayUrl.trim() } : {}),
-      ...(prefs.jiraEmail.trim() ? { email: prefs.jiraEmail.trim() } : {}),
-    };
     setBusy('save');
     setError('');
     setSuccess('');
     try {
       const result = await jira.saveExecutionEvidence(conn, payload.data);
-      const status = result.outcome === 'keep' ? '' : ` Sonuç ${result.outcome === 'PASS' ? 'Pass' : 'Fail'} olarak kaydedildi.`;
+      const status = result.outcome === 'keep' ? '' : ` Sonuç “${OUTCOME_LABELS[result.outcome]}” olarak kaydedildi.`;
       const screenshotCount = payload.data.screenshots.length;
       setSuccess(`${result.executionKey} / ${result.scenarioKey} koşumunda ${screenshotCount} görüntü kayıtlı.${status}`);
       setScreenshots([]);
@@ -111,13 +125,16 @@ export function ExecutionEvidenceView({ bridge, prefs, notify }: ExecutionEviden
   }
 
   const ids = [
-    { key: 'execution', label: 'Execution ID', value: executionId, setValue: setExecutionId, valid: validExecution },
-    { key: 'scenario', label: 'Senaryo ID', value: scenarioId, setValue: setScenarioId, valid: validScenario },
+    { key: 'execution', label: 'Koşum kaydı', value: executionId, setValue: setExecutionId, valid: validExecution },
+    { key: 'scenario', label: 'Test kaydı', value: scenarioId, setValue: setScenarioId, valid: validScenario },
   ];
 
   return (
     <form className="qc-stack qc-execution-form" onSubmit={(event) => void save(event)}>
-      <h1 className="qc-page-title">Koşuma kanıt ekle</h1>
+      <div>
+        <h1 className="qc-page-title">Koşuma kanıt ekle</h1>
+        <p className="qc-page-sub">Xray’deki koşum ve test kaydının anahtarını gir.</p>
+      </div>
       <fieldset className="qc-fieldset qc-stack" disabled={busy !== null} aria-label="Koşum bilgileri">
         <div className="qc-execution-ids">
           {ids.map(({ key, label, value, setValue, valid }) => {
@@ -128,7 +145,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify }: ExecutionEviden
                 <input
                   className="qc-input" id={`${fieldsId}-${key}`} value={value}
                   onChange={(event) => setValue(event.target.value)} maxLength={255}
-                  autoComplete="off" spellCheck={false} placeholder={key === 'execution' ? 'QA-120' : 'QA-125'}
+                  autoComplete="off" spellCheck={false} placeholder={key === 'execution' ? 'Örn. QA-120' : 'Örn. QA-125'}
                   required aria-invalid={invalid || undefined} aria-describedby={invalid ? `${fieldsId}-${key}-error` : undefined}
                 />
                 {invalid && <p className="qc-field-error" id={`${fieldsId}-${key}-error`}>Jira anahtarı ya da sayısal kimlik gir.</p>}
@@ -143,8 +160,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify }: ExecutionEviden
             onChange={(event) => setOutcome(ExecutionOutcomeSchema.parse(event.target.value))}
           >
             <option value="keep">Mevcut sonucu koru</option>
-            <option value="PASS">Pass</option>
-            <option value="FAIL">Fail</option>
+            <option value="PASS">{OUTCOME_LABELS.PASS}</option>
+            <option value="FAIL">{OUTCOME_LABELS.FAIL}</option>
           </select>
         </div>
       </fieldset>
@@ -157,6 +174,14 @@ export function ExecutionEvidenceView({ bridge, prefs, notify }: ExecutionEviden
         />
       )}
       {!connectionReady && <p className="qc-row-meta qc-m-0">Ayarlar bölümünde Jira Data Center bağlantısını kur.</p>}
+      {connectionReady && hasPat === false && (
+        <p className="qc-row-meta qc-m-0">
+          Kaydetmek için Jira erişim anahtarı gerekir.{' '}
+          {onOpenSettings && (
+            <button type="button" className="qc-text-link" onClick={onOpenSettings}>Ayarlar’dan bağlan</button>
+          )}
+        </p>
+      )}
       {error && <p className="qc-field-error qc-m-0" role="alert">{error}</p>}
       {runsToCheck.length > 0 && (
         <p className="qc-row-meta qc-m-0" role="status">

@@ -1,0 +1,69 @@
+# Xray koşum kanıtı: tasarım denetimi ve uyumluluk analizi
+
+**Tarih:** 10 Aralık 2026 · **Kapsam:** PR #1 ile `main`'e giren **Koşum kanıtı** ekranı (`a6f1926`) ve bu analizdeki düzeltmeler · **Durum:** sürüm öncesi
+
+v0.4.4'ten sonra arayüze giren tek yenilik bu ekran. Bu belge, ekranı `qa-copilot-design` öz-denetiminden (CLARIFY → DISTILL → CRITIQUE → POLISH) geçirir ve mevcut ürünle, tarayıcılarla, Jira/Xray ile uyumunu çıkarır. Ölçüm ve ekran görüntüleri gerçek eklentiden (headless Chromium, 320 / 420 / 1280 px, açık ve koyu tema) alındı.
+
+## 1. Tasarım denetimi
+
+| # | Bulgu | Kural | Karar | Durum |
+| :--- | :--- | :--- | :--- | :--- |
+| T1 | Sekmeler Jira'sı olmayan her kullanıcıya görünüyordu. | Tek odak; v0.4.4 "Jira adresi yoksa Jira görünmez" kararı | Sekmeler yalnızca Jira Data Center adresi girilmişken çizilir. | Düzeltildi (`5dd421b`) |
+| T2 | Akış ekranında İngilizce etiketler: "Execution ID", "Pass", "Fail"; "Senaryo ID" karışık dil. | Temel 1: akışta İngilizce kelime yok | Etiketler **Koşum kaydı** / **Test kaydı**; sonuçlar **Geçti** / **Başarısız** (Xray'e yine `PASS` / `FAIL` gider). Alt başlık: "Xray'deki koşum ve test kaydının anahtarını gir." Xray terimleriyle (Test Execution, Test) eşleşme kullanım kılavuzunda. | Düzeltildi |
+| T3 | Erişim anahtarı (PAT) yokken her şey doldurulup ancak **Koşuma kaydet**'e basınca hata çıkıyordu. | Çıkmaz yok; hata önceden söylenir | Sekme açılınca ve Ayarlar'dan dönünce bağlantı kontrol edilir. Anahtar yoksa tek satır yönlendirme ve **Ayarlar'dan bağlan** bağlantısı çıkar; **Koşuma kaydet** devre dışı kalır. Jira aktarım ekranındaki cümleyle aynı dil. | Düzeltildi |
+| T4 | **Gizle veya vurgula** açılınca Chrome "willReadFrequently" uyarısı basıyor; eklentide bu uyarı `chrome://extensions` **Hatalar** listesine düşüyordu. Bulgu akışındaki düzenleyici de aynı. | v0.4.4 "Hatalar listesi temiz" sözü | Tuval bağlamı `willReadFrequently` ile açılır. | Düzeltildi |
+| T5 | PR'ın e2e testi ortak `launchExtension` yardımcısını kullanmıyordu; Hatalar listesi koruması bu testte çalışmıyordu (T4 bu yüzden gizli kalmıştı). | v0.4.4 e2e hata koruması | Test ortak yardımcıya bağlandı. | Düzeltildi |
+| T6 | Bulgu akışında bir paket açıkken üstte iki gezinme satırı var (sekmeler + adım çizgisi), 420 px'te içerikten önce ≈ 150 px. | Tek odak, ilk 3 saniye | Kabul edildi: iki satır farklı soruyu yanıtlıyor (hangi iş / hangi adım) ve sekmeler yalnızca Xray kullananlarda görünüyor. Üst çubuğa taşımak 320 px'te sığmıyor. | Bilinçli bırakıldı |
+| T7 | **Görüntüyü kaldır** görselin altında, **Gizle veya vurgula** üstte. | Tutarlılık | Kart içinde iki eylem ayrı satırda kalıyor; 320 px'te tek satıra sığmıyor. | Bilinçli bırakıldı |
+| T8 | Tasarım kuralı "sekme bugün yok" diyordu. | Belge doğruluğu | `qa-copilot-design` §13 güncellendi. | Düzeltildi |
+
+**Ölçüm (gerçek eklenti):** 320 / 420 / 1280 px, açık ve koyu temada yatay taşma yok; iki kimlik alanı aynı satırda, aynı boyda; ekranda tek birincil düğme; axe WCAG 2.1 AA 0 ihlal; sekmeler okla, Home ve End ile gezilir. Bundle: açılış JS 611.162 / 660.000, toplam JS 663.731 / 700.000, CSS 49.905 / 50.000 bayt (yeni CSS eklenmedi).
+
+## 2. Uyumluluk analizi
+
+### 2.1 Jira ve Xray
+
+| Konu | Durum | Dayanak |
+| :--- | :--- | :--- |
+| Xray Data Center / Server | Desteklenir. REST v1 (`/rest/raven/1.0/api/testrun`): koşum `testExecIssueKey` + `testIssueKey` ile okunur, `PUT /testrun/{id}` ile sonuç ve kanıt eklenir. | `packages/jira-kit/src/jira-client.ts` |
+| Xray Cloud | **Desteklenmez** (farklı API). Jira Cloud seçiliyken sekmeler görünmez. | `AppShell.tsx`, `jira-client.ts` |
+| Kimlik biçimi | Jira anahtarı (`QA-120`) ya da sayısal kimlik; sayısal kimlik `/issue/{id}` ile anahtara çevrilir. Yanıttaki anahtarlar girilenle eşleşmezse yazılmaz. | `execution-evidence.ts` |
+| Sonuç adları | Varsayılan Xray durumları `PASS` / `FAIL`. Ekip durumları yeniden adlandırdıysa Xray isteği reddeder ve hata gösterilir. | Canlı doğrulanmadı |
+| Tekrar yükleme | Dosya adı görüntü kimliğini taşır (`qa-copilot-evidence YYYY-MM-DD (n) <kimlik>.png`); yeniden denemede Jira'daki adlardan tanınır. Eklenti ya da ağ geçidi yeniden başlasa da çalışır. | `execution-evidence.test.ts` |
+| Ek boyutu | Bir gönderim en fazla 8 görüntü ve 20 MB (base64). Jira'nın ek boyutu sınırı (yönetici ayarı) daha düşükse Jira reddeder. | Canlı doğrulanmadı |
+| Ağ geçidi | `POST /api/v1/jira/execution-evidence`; yalnızca `data-center`, izinli Jira kökeni, 25 MB gövde sınırı, denetim kaydında PAT ve görsel yok. | `apps/gateway/src/app.ts` |
+
+### 2.2 Tarayıcı ve eklenti
+
+| Konu | Durum |
+| :--- | :--- |
+| Chrome / Edge | `minimum_chrome_version` 114 (Side Panel). Kullanılan API'ler (`tabs.captureVisibleTab`, `crypto.randomUUID`, `Intl.DateTimeFormat`) bu sürümde var. |
+| İzin | Ekran görüntüsü için `<all_urls>` isteğe bağlı izni; **Site izni ver** canlı kaydı yeniden başlatmaz (`refreshRecording: false`). |
+| Web paneli | Koşum kanıtı yalnızca eklentide. Web panelinde sekme yok; web demosu etkilenmez. |
+| Hatalar listesi | Koşum kanıtı akışı (çekim ve görsel düzenleme) sonunda eklentinin Hatalar listesi boş (e2e korumalı, T4–T5). |
+
+### 2.3 Mevcut özelliklerle etkileşim
+
+| Özellik | Davranış |
+| :--- | :--- |
+| Canlı kayıt | Koşum görüntüsü canlı kayda eklenmez; kayıt oturumunun ekran görüntüsü sayacı değişmez (e2e). |
+| Kısayol (`Alt+Shift+B`) | Her zaman bulgu akışına çeker, Koşum kanıtı sekmesi açıkken de. Koşum görüntüsü yalnızca **Ekran görüntüsü al** ile alınır. |
+| Yapıştırma | Koşum kanıtı açıkken yapıştırılan içerik bulgu kanıtı olarak alınmaz. |
+| AI, performans, maskeleme | Koşum kanıtı AI'a gitmez; metin maskelemesi yoktur (yalnızca görsel). Görselde hassas alan **Gizle** ile kapatılır; görüntü üst verisi gönderimden önce temizlenir. |
+| Kalıcılık | Koşum taslağı (kimlikler, görüntüler) yalnızca panel açıkken tutulur; panel kapanınca kaybolur. Bulgu akışındaki taslak gibi saklanmaz. |
+
+## 3. Sürümden önce canlı doğrulanacaklar
+
+Testler sahte Jira/Xray yanıtlarıyla çalışır. Sürüm notunda "canlı doğrulanmadı" diye yazılır; pilot öncesinde gerçek bir Xray Data Center'da şu sıra denenir:
+
+1. Anahtar ve sayısal kimlikle bir koşum bulunur; yanlış eşleşen kimlik reddedilir.
+2. **Geçti** / **Başarısız** sonucu Xray'de doğru durumu gösterir; **Mevcut sonucu koru** durumu değiştirmez.
+3. Görüntü Xray **Execution Evidence** bölümünde beklenen adla görünür; aynı gönderim yeniden denenince ikinci kopya oluşmaz.
+4. Büyük (≥ 5 MB) bir görüntü Jira'nın ek sınırına takılırsa anlaşılır bir hata çıkar.
+
+## 4. Sürüm notuna girecekler
+
+* **Xray koşumuna kanıt** (Jira Data Center): sekme yalnızca Data Center adresi girilince görünür; Xray Cloud desteklenmez; canlı doğrulanmadı.
+* **Görsel düzenleyici** artık eklentinin Hatalar listesine uyarı yazmıyor.
+* **Jira aktarım ekranı** ilk kullanımda yüklenir; panel açılışı ≈ 42 KB daha hafif.
+* Bundle bütçesi açılış JS'i ve toplam JS'i ayrı ölçer.

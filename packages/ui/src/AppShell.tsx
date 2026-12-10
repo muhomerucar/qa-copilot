@@ -1603,7 +1603,15 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
         </div>
         {(showWorkTabs || executionVisited) && (
           <div {...tabPanelProps(workTabsId, 'execution')} hidden={!showExecutionView}>
-            {executionVisited && <ExecutionEvidenceView bridge={bridge} prefs={prefs} notify={notify} />}
+            {executionVisited && (
+              <ExecutionEvidenceView
+                bridge={bridge}
+                prefs={prefs}
+                notify={notify}
+                active={showExecutionView}
+                onOpenSettings={() => setSettingsEntry('jira')}
+              />
+            )}
           </div>
         )}
       </main>

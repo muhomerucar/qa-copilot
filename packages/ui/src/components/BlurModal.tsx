@@ -181,7 +181,9 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
     const canvas = canvasRef.current;
     const img = imgRef.current;
     if (!canvas || !img) return;
-    const ctx = canvas.getContext('2d');
+    // Pikselleme her çizimde getImageData ile okur. Bu bayrak yoksa Chrome bir performans uyarısı basar;
+    // eklentide bu uyarı chrome://extensions "Hatalar" listesine düşer.
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     const maxW = 1200;

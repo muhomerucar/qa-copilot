@@ -25,7 +25,8 @@ const distPath = path.resolve(import.meta.dirname, '../dist');
 test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında taşmaz', async () => {
   test.setTimeout(60_000);
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-copilot-execution-'));
-  const context = await chromium.launchPersistentContext(userDataDir, {
+  // Ortak yardımcı: test bitince eklentinin Hatalar listesi ve panel konsolu boş olmalı
+  const context = await launchExtension(userDataDir, {
     channel: 'chromium', headless: true,
     args: [`--disable-extensions-except=${distPath}`, `--load-extension=${distPath}`],
   });
@@ -48,8 +49,8 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
     await finding.press('ArrowRight');
     await expect(execution).toBeFocused();
     const form = panel.getByRole('tabpanel', { name: 'Koşum kanıtı' });
-    const executionId = form.getByLabel('Execution ID');
-    const scenarioId = form.getByLabel('Senaryo ID');
+    const executionId = form.getByLabel('Koşum kaydı');
+    const scenarioId = form.getByLabel('Test kaydı');
     await executionId.fill('QA-100');
     await scenarioId.fill('QA-101');
     await form.getByLabel('Koşum sonucu').selectOption('PASS');
