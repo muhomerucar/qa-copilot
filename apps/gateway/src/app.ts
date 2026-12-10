@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   ExecutionEvidenceError,
   ExecutionEvidenceInputSchema,
+  ExecutionIssueIdSchema,
   JiraAttachmentInputSchema,
   JiraFieldSearchOptionsSchema,
   JiraHttpError,
@@ -61,10 +62,14 @@ const RetryArtifactsBodySchema = BaseJiraBodySchema.extend({
   issueLinks: z.array(JiraIssueLinkInputSchema).default([]),
 });
 
-const ExecutionEvidenceBodySchema = BaseJiraBodySchema.extend({
+const DataCenterJiraBodySchema = BaseJiraBodySchema.extend({
   target: z.literal('data-center'),
-  payload: ExecutionEvidenceInputSchema,
 }).strict();
+
+const ExecutionEvidenceBodySchema = DataCenterJiraBodySchema.extend({
+  payload: ExecutionEvidenceInputSchema,
+});
+const ExecutionTestsBodySchema = DataCenterJiraBodySchema.extend({ executionId: ExecutionIssueIdSchema });
 
 const SearchUsersBodySchema = BaseJiraBodySchema.extend({
   query: z.string().max(120).default(''),
@@ -399,7 +404,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     const check = isAllowedJiraBaseUrl(parsed.data.baseUrl, allowedOrigins, urlOptions);
     if (!check.ok) return c.json({ error: check.reason }, 403);
 
-    const auditRun = (status: 'ok' | 'error') => audit({
+    const auditRun = (status: GatewayAuditEvent['status']) => audit({
       timestamp: new Date().toISOString(),
       action: 'jira.execution-evidence',
       targetOrigin: check.normalizedOrigin,
@@ -408,13 +413,43 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     });
     try {
       const result = await makeClient(check.normalizedBaseUrl, 'data-center', pat).saveExecutionEvidence(parsed.data.payload);
-      auditRun('ok');
+      const pending = result.evidenceResults?.some(({ status }) => status !== 'confirmed') ||
+        (result.defectResult && result.defectResult.status !== 'confirmed') ||
+        (result.outcomeStatus && result.outcomeStatus !== 'confirmed');
+      auditRun(pending ? 'partial' : 'ok');
       return c.json(result);
     } catch (err) {
       auditRun('error');
       const error = err instanceof ExecutionEvidenceError
         ? err.message
         : 'Koşumun kaydedildiği doğrulanamadı. Jira’da koşumu kontrol et.';
+      return c.json({ error }, 502);
+    }
+  });
+
+  app.post('/api/v1/jira/execution-tests', async (c) => {
+    const started = Date.now();
+    const pat = extractPat(c);
+    if (!pat) return c.json({ error: 'X-Jira-Pat başlığı eksik.' }, 401);
+    const parsed = ExecutionTestsBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Geçersiz koşum testi isteği.' }, 400);
+    const check = isAllowedJiraBaseUrl(parsed.data.baseUrl, allowedOrigins, urlOptions);
+    if (!check.ok) return c.json({ error: check.reason }, 403);
+
+    const auditList = (status: GatewayAuditEvent['status']) => audit({
+      timestamp: new Date().toISOString(),
+      action: 'jira.execution-tests',
+      targetOrigin: check.normalizedOrigin,
+      status,
+      durationMs: Date.now() - started,
+    });
+    try {
+      const result = await makeClient(check.normalizedBaseUrl, 'data-center', pat).listExecutionTests(parsed.data.executionId);
+      auditList(result.complete ? 'ok' : 'partial');
+      return c.json(result);
+    } catch (err) {
+      auditList('error');
+      const error = err instanceof ExecutionEvidenceError ? err.message : 'Koşumdaki testler okunamadı.';
       return c.json({ error }, 502);
     }
   });

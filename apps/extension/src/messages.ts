@@ -44,6 +44,7 @@ export type ExtensionRequestMessage =
   | { type: 'JIRA_GET_SESSION_USER'; conn?: JiraConnectionSettings | undefined }
   | { type: 'JIRA_TEST_CONNECTION'; conn: JiraConnectionSettings; candidatePat?: string | undefined }
   | { type: 'JIRA_SAVE_EXECUTION_EVIDENCE'; conn: JiraConnectionSettings; payload: ExecutionEvidenceInput }
+  | { type: 'JIRA_LIST_EXECUTION_TESTS'; conn: JiraConnectionSettings; executionId: string }
   | { type: 'JIRA_LIST_PROJECTS'; conn: JiraConnectionSettings }
   | { type: 'JIRA_LIST_ISSUE_TYPES'; conn: JiraConnectionSettings; projectKey: string }
   | {

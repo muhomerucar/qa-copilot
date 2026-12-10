@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { createRequire } from 'node:module';
 import type { EvidenceBundle } from '@qa-copilot/core';
-import { createEvidenceZip } from '@qa-copilot/jira-kit';
+import { createEvidenceZip, type ExecutionTestsResult } from '@qa-copilot/jira-kit';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -31,10 +31,22 @@ const captureResult = {
   file: { id: 'shot-1', name: 'shot.png', kind: 'screenshot' as const, mimeType: 'image/png', sizeBytes: 68, dataUrl: `data:image/png;base64,${png}` },
 };
 
-function setup(prefs: Partial<UiPreferences> = {}, hasPat = true, initialBundle: EvidenceBundle | null = null) {
+function setup(
+  prefs: Partial<UiPreferences> = {},
+  hasPat = true,
+  initialBundle: EvidenceBundle | null = null,
+  listExecutionTests?: JiraHostBridge['listExecutionTests'],
+) {
   const captureExecutionScreenshot = vi.fn<NonNullable<HostBridge['captureExecutionScreenshot']>>().mockResolvedValue(captureResult);
   const saveExecutionEvidence = vi.fn<NonNullable<JiraHostBridge['saveExecutionEvidence']>>()
-    .mockResolvedValue({ executionKey: 'QA-10', scenarioKey: 'QA-20', outcome: 'FAIL' });
+    .mockImplementation(async (_conn, input) => ({
+      executionKey: input.executionId,
+      scenarioKey: input.scenarioId,
+      outcome: input.outcome,
+      evidenceResults: [...input.screenshots, ...(input.files ?? [])].map(({ filename }) => ({ filename, status: 'confirmed' })),
+      ...(input.outcome === 'keep' ? {} : { outcomeStatus: 'confirmed' }),
+      ...(input.defectKey ? { defectResult: { issueKey: input.defectKey, status: 'confirmed' } } : {}),
+    }));
   const submitIssue = vi.fn<JiraHostBridge['submitIssue']>().mockResolvedValue({
     status: 'created', issueKey: 'QA-30', attachmentResults: [], linkResults: [],
   });
@@ -47,7 +59,8 @@ function setup(prefs: Partial<UiPreferences> = {}, hasPat = true, initialBundle:
     requestSitePermission,
     loadPreferences: () => ({ ...DEFAULT_UI_PREFERENCES, jiraBaseUrl: 'https://jira.example.test', ...prefs }),
     copyText: vi.fn(), downloadBinary: vi.fn(), savePreferences: vi.fn(),
-    jira: { saveExecutionEvidence, hasSessionPat: vi.fn().mockResolvedValue(hasPat), setSessionPat: vi.fn(), clearSessionPat: vi.fn(),
+    jira: { saveExecutionEvidence, ...(listExecutionTests ? { listExecutionTests } : {}),
+      hasSessionPat: vi.fn().mockResolvedValue(hasPat), setSessionPat: vi.fn(), clearSessionPat: vi.fn(),
       testConnection: vi.fn(), fetchCreateMeta: vi.fn(), submitIssue, retryArtifacts: vi.fn() },
   }} />);
   return { captureExecutionScreenshot, saveExecutionEvidence, submitIssue, requestSitePermission, startSession, unmount };
@@ -201,6 +214,65 @@ it('bulgu paketi yokken dosya grubu görünmez', async () => {
   expect(screen.queryByRole('group', { name: 'Bulgu paketinden' })).not.toBeInTheDocument();
 });
 
+it('yalnız güncel koşumun testlerini sunar ve eski istek geç biterse listeyi geri almaz', async () => {
+  let resolveOld!: (result: ExecutionTestsResult) => void;
+  const list = vi.fn<NonNullable<JiraHostBridge['listExecutionTests']>>()
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+    .mockResolvedValueOnce({ executionKey: 'QA-11', tests: [{ key: 'QA-21', summary: 'Kupon kontrolü' }], complete: true });
+  const { saveExecutionEvidence } = setup({}, true, createSampleEvidenceBundle(), list);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  const execution = screen.getByLabelText('Koşum kaydı');
+  fireEvent.change(execution, { target: { value: 'qa-10' } });
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+  fireEvent.change(execution, { target: { value: 'QA-11' } });
+  const picker = await screen.findByRole('combobox', { name: 'Test kaydı' });
+  await within(picker).findByRole('option', { name: 'QA-21 — Kupon kontrolü' });
+  resolveOld({ executionKey: 'QA-10', tests: [{ key: 'QA-20', summary: 'Eski test' }], complete: true });
+  await user.selectOptions(picker, 'QA-21');
+  expect(within(picker).queryByRole('option', { name: /Eski test/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
+  await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
+  await waitFor(() => expect(saveExecutionEvidence.mock.calls[0]?.[1]).toMatchObject({
+    executionId: 'QA-11', scenarioId: 'QA-21',
+  }));
+});
+
+it('test listesi alınamazsa elle girilen test kaydıyla devam edilebilir', async () => {
+  const list = vi.fn<NonNullable<JiraHostBridge['listExecutionTests']>>().mockRejectedValueOnce(new Error('Jira kullanılamıyor'));
+  setup({}, true, createSampleEvidenceBundle(), list);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  await user.type(screen.getByLabelText('Koşum kaydı'), 'QA-10');
+  expect(await screen.findByText('Test listesi alınamadı. Test anahtarını gir.')).toBeVisible();
+  await user.type(screen.getByRole('textbox', { name: 'Test kaydı' }), 'QA-20');
+  await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
+  expect(screen.getByRole('button', { name: 'Koşuma kaydet' })).toBeEnabled();
+});
+
+it('ulaşan paketi ve eksik özeti gösterir, yeniden denemeye izin verir', async () => {
+  const { saveExecutionEvidence } = setup({}, true, createSampleEvidenceBundle());
+  saveExecutionEvidence.mockImplementationOnce(async (_conn, input) => ({
+    executionKey: 'QA-10', scenarioKey: 'QA-20', outcome: 'keep',
+    evidenceResults: input.files!.map((file) => ({
+      filename: file.filename, status: file.contentType === 'application/zip' ? 'confirmed' : 'missing',
+    })),
+  }));
+  const user = userEvent.setup();
+  await openExecutionWithIds(user);
+  await user.click(screen.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
+  const save = screen.getByRole('button', { name: 'Koşuma kaydet' });
+  await user.click(save);
+  expect(await screen.findByText('Bulgu paketi kayıtlı.')).toBeVisible();
+  expect(screen.getByText('Okunur özet eksik.')).toBeVisible();
+  expect(save).toBeEnabled();
+  await user.click(save);
+  expect(await screen.findByText(/koşumunda bulgu paketi ve okunur özet kayıtlı/)).toBeVisible();
+  expect(saveExecutionEvidence.mock.calls[1]?.[1].files?.map((file) => file.filename))
+    .toEqual(saveExecutionEvidence.mock.calls[0]?.[1].files?.map((file) => file.filename));
+});
+
 it('yalnız ZIP ile kaydeder, aynı içerikle yeniden dener ve düzenlenen bulguya yeni dosya adı verir', async () => {
   const { saveExecutionEvidence } = setup({}, true, createSampleEvidenceBundle());
   saveExecutionEvidence.mockRejectedValueOnce(new Error('Kaydın sonucu doğrulanamadı.'));
@@ -258,6 +330,13 @@ it('ZIP üretilmeden önce paket maskelidir ve iki çıktı da düzenlenen maske
   await user.click(screen.getAllByRole('button', { name: /Bulgu Kaydı/ })[0]!);
   fireEvent.change(screen.getByLabelText('Bulgu başlığı'), { target: { value: `Ödeme hatası: ${titleEmail}` } });
   await openExecutionWithIds(user);
+  expect(screen.queryByRole('checkbox', { name: 'Jira bulgusunu koşuma bağla' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Özeti önizle' }));
+  const preview = screen.getByRole('region', { name: 'Maskelenmiş özet' }).textContent;
+  expect(preview).toContain('Ödeme hatası: [REDACTED:EMAIL_1]');
+  expect(preview).not.toContain('TEKNİK KANIT ÖZETİ');
+  expect(saveExecutionEvidence).not.toHaveBeenCalled();
+  expect(createEvidenceZip).not.toHaveBeenCalled();
   await user.click(screen.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' }));
   await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
   await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
@@ -277,6 +356,7 @@ it('ZIP üretilmeden önce paket maskelidir ve iki çıktı da düzenlenen maske
   expect(entries['jira-wiki-markup.txt']).toBeDefined();
   const unzipped = Object.fromEntries(Object.entries(entries).map(([name, bytes]) => [name, Buffer.from(bytes).toString()]));
   const summary = Buffer.from(txt.data, 'base64').toString();
+  expect(summary).toBe(preview);
   expect(summary).toContain(draft.title);
   expect(unzipped['finding-report.txt']).toContain(draft.title);
   expect(unzipped['evidence-bundle-redacted.json']).toContain(orderNumber);
@@ -297,4 +377,14 @@ it('ZIP üretilmeden önce paket maskelidir ve iki çıktı da düzenlenen maske
   expect(jiraDraft).toBe(draft);
   expect(jiraReport).toBe(report);
   expect(jiraOptions?.redactionOptions).toBe(options?.redactionOptions);
+
+  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  const link = screen.getByRole('checkbox', { name: 'Jira bulgusunu koşuma bağla' });
+  expect(link).not.toBeChecked();
+  expect(screen.getByText('QA-30', { exact: true })).toBeVisible();
+  await user.click(link);
+  await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
+  expect(await screen.findByText(/QA-30 koşuma bağlandı/)).toBeVisible();
+  expect(saveExecutionEvidence.mock.calls[1]?.[1]).toMatchObject({ defectKey: 'QA-30', screenshots: [] });
+  expect(submitIssue).toHaveBeenCalledTimes(1);
 });

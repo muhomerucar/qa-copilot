@@ -72,6 +72,7 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
           redactionsApplied: 2,
         }),
       () => jira.retryArtifacts(conn, 'QA-12', [attachment], [link]),
+      () => jira.listExecutionTests!({ ...conn, target: 'data-center' }, 'QA-12'),
       () => jira.saveExecutionEvidence!({ ...conn, target: 'data-center' }, {
         executionId: 'QA-12', scenarioId: 'QA-13', outcome: 'FAIL',
         screenshots: [{ filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', capturedOn: '2026-12-08', data: PNG.split(',')[1]! }],
@@ -149,5 +150,18 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
     const screenshot = { filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', data: PNG.split(',')[1]! };
     expect(validateIncomingMessage({ ...message, payload: { ...message.payload, screenshots: [screenshot] } }, PANEL, RUNTIME).ok)
       .toBe(false);
+  });
+
+  it('koşum testlerini yalnız panelden gelen güvenli Jira kimliğiyle listeler', () => {
+    const message = {
+      type: 'JIRA_LIST_EXECUTION_TESTS',
+      conn: { target: 'data-center', baseUrl: 'https://jira.example.test' },
+      executionId: 'qa-12',
+    };
+    expect(validateIncomingMessage(message, PANEL, RUNTIME)).toEqual({
+      ok: true, msg: { ...message, executionId: 'QA-12' },
+    });
+    expect(validateIncomingMessage({ ...message, executionId: '../QA-12' }, PANEL, RUNTIME).ok).toBe(false);
+    expect(validateIncomingMessage(message, { ...PANEL, url: 'https://shop.example.test' }, RUNTIME).ok).toBe(false);
   });
 });

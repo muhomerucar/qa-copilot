@@ -27,6 +27,10 @@ interface JiraFormDraft {
   attachZip?: boolean;
 }
 
+export function jiraTransferKey(bundleId: string, connectionKey: string | null): string {
+  return JSON.stringify([bundleId, connectionKey]);
+}
+
 /** Aktarım kaydı, form Ayarlar veya Bulgu ekranına geçerken de geçerli kalır. */
 export function createJiraTransferStore() {
   const transfers = new Map<string, JiraTransfer>();

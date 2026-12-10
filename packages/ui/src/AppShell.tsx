@@ -1615,6 +1615,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                 prefs={prefs}
                 notify={notify}
                 findingPackage={executionFindingPackage}
+                transferStore={jiraTransfers}
                 active={showExecutionView}
                 onOpenSettings={() => setSettingsEntry('jira')}
               />

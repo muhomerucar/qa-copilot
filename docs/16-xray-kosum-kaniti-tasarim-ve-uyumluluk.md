@@ -25,13 +25,14 @@ v0.4.4'ten sonra arayüze giren tek yenilik bu ekran. Bu belge, ekranı `qa-copi
 
 | Konu | Durum | Dayanak |
 | :--- | :--- | :--- |
-| Xray Data Center / Server | Desteklenir. REST v1 (`/rest/raven/1.0/api/testrun`): koşum `testExecIssueKey` + `testIssueKey` ile okunur, `PUT /testrun/{id}` ile sonuç ve kanıt eklenir. | `packages/jira-kit/src/jira-client.ts` |
+| Xray Data Center / Server | REST v1 ile Test Execution’a bağlı testler listelenir. Test Execution ve Test anahtarlarıyla bulunan Test Run’a sonuç, kanıt ve seçili Jira bulgusu yazılır. Yazma isteğinden sonra aynı Test Run yeniden okunur. | `packages/jira-kit/src/jira-client.ts` |
 | Xray Cloud | **Desteklenmez** (farklı API). Jira Cloud seçiliyken sekmeler görünmez. | `AppShell.tsx`, `jira-client.ts` |
 | Kimlik biçimi | Jira anahtarı (`QA-120`) ya da sayısal kimlik; sayısal kimlik `/issue/{id}` ile anahtara çevrilir. Yanıttaki anahtarlar girilenle eşleşmezse yazılmaz. | `execution-evidence.ts` |
 | Sonuç adları | Varsayılan Xray durumları `PASS` / `FAIL`. Ekip durumları yeniden adlandırdıysa Xray isteği reddeder ve hata gösterilir. | Canlı doğrulanmadı |
 | Tekrar yükleme | Xray, yeniden denemede mevcut dosya adlarındaki UUID ile eşleştirilir. Görüntü, paket ve özet için sıra numaraları ayrı tutulur. Paket ve özet kimlikleri maskelenmiş içerikten türetilir. | `execution-evidence.test.ts` |
+| Yazma doğrulaması | Panel ekleri Xray’den okunan UUID’lerle eşleştirir ve bağlantıyı Jira anahtarıyla doğrular. Bir ek eksikse veya okuma tamamlanamazsa testçi yeniden deneyebilir. | `execution-evidence.test.ts` |
 | Ek boyutu | Bir gönderimde en çok 8 görüntü ve 2 paket dosyası olabilir. Toplam base64 yükü en çok 20 MB, TXT içeriği en çok 256 KB olabilir. Jira yöneticisinin belirlediği ek sınırı ayrıca geçerlidir. | Canlı doğrulanmadı |
-| Ağ geçidi | `POST /api/v1/jira/execution-evidence` yalnızca izinli Jira Data Center kökenlerini ve 25 MB’a kadar istek gövdelerini kabul eder. Denetim kaydına PAT veya kanıt içeriği yazılmaz. | `apps/gateway/src/app.ts` |
+| Ağ geçidi | `/api/v1/jira/execution-tests` ve `/api/v1/jira/execution-evidence` yalnızca izinli Jira Data Center kökenlerini kabul eder. İstek gövdesi sınırı 25 MB’dır. Denetim kaydı yalnızca istek üst verisini içerir. | `apps/gateway/src/app.ts` |
 
 ### 2.2 Tarayıcı ve eklenti
 
@@ -49,7 +50,7 @@ v0.4.4'ten sonra arayüze giren tek yenilik bu ekran. Bu belge, ekranı `qa-copi
 | Canlı kayıt | Koşum görüntüsü canlı kayda eklenmez; kayıt oturumunun ekran görüntüsü sayacı değişmez (e2e). |
 | Kısayol (`Alt+Shift+B`) | Her zaman bulgu akışına çeker, Koşum kanıtı sekmesi açıkken de. Koşum görüntüsü yalnızca **Ekran görüntüsü al** ile alınır. |
 | Yapıştırma | Koşum kanıtı açıkken yapıştırılan içerik bulgu kanıtı olarak alınmaz. |
-| AI, performans, maskeleme | Koşuma eklenen ZIP ve TXT, Jira aktarımıyla aynı maskelenmiş bulgu paketi ve taslaktan oluşturulur. Seçilen performans kanıtı ZIP’te yer alır. ZIP hazırlanırken ve TXT gönderilirken son maskeleme uygulanır. Koşuma kaydetme AI çağrısı yapmaz. Görseldeki hassas alanlar **Gizle** ile kapatılır ve görüntü üst verisi gönderimden önce temizlenir. |
+| AI, performans, maskeleme | Koşuma eklenen ZIP ve TXT, Jira aktarımıyla aynı maskelenmiş bulgu paketi ve taslaktan oluşturulur. Seçilen performans kanıtı ve teknik ayrıntılar ZIP’te yer alır. Önizleme, gönderilen kısa TXT ile aynı maskeleme yolunu kullanır. ZIP hazırlanırken ve TXT gönderilirken son maskeleme uygulanır. Koşuma kaydetme AI çağrısı yapmaz. Görseldeki hassas alanlar **Gizle** ile kapatılır ve görüntü üst verisi gönderimden önce temizlenir. |
 | Kalıcılık | Koşum kimlikleri, görüntüleri ve paket dosyası seçimleri panel açıkken tutulur. |
 
 ## 3. Sürümden önce canlı doğrulanacaklar
@@ -61,6 +62,8 @@ Testler sahte Jira/Xray yanıtlarıyla çalışır. Sürüm notunda "canlı doğ
 3. Görüntü Xray **Execution Evidence** bölümünde beklenen adla görünür; aynı gönderim yeniden denenince ikinci kopya oluşmaz.
 4. Büyük (≥ 5 MB) bir görüntü Jira'nın ek sınırına takılırsa anlaşılır bir hata çıkar.
 5. ZIP ve TXT kanıtı Xray’de beklenen ad ve içerik türleriyle görünür. ZIP indirilip açılır, TXT Xray içinde indirmeden okunur ve aynı içerik yeniden gönderildiğinde iki ek de yinelenmez.
+6. Test seçicisi seçili çalıştırmaya bağlı testleri gösterir. Çalıştırma değişince listelenen hedefler değişir.
+7. Panelden seçilen mevcut Jira bulgusu aynı Test Run’ın **Defects** bölümünde görünür ve ekler teyit edilir. Sunucu yazdıktan sonra bağlantı koparsa yeniden deneme yalnız eksik öğeleri tamamlar.
 
 ## 4. Sürüm notuna girecekler
 

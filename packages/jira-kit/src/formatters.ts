@@ -152,7 +152,21 @@ export function formatStandardMarkdown(draft: BugDraft): string {
 /**
  * Araç-agnostik sade düz metin bulgu raporu (e-posta, Slack/Teams, herhangi bir ticket aracı).
  */
-export function formatPlainText(draft: BugDraft): string {
+export function formatPlainText(draft: BugDraft, { compact = false }: { compact?: boolean } = {}): string {
+  const steps = draft.stepsToReproduce.map((step, index) => `${index + 1}. ${step}`);
+  const results = [
+    'BEKLENEN / GERÇEKLEŞEN',
+    `Beklenen: ${draft.expectedResult}`,
+    `Gerçekleşen: ${draft.actualResult}`,
+  ];
+  if (compact) {
+    return [
+      draft.title, '', ...results, '',
+      'YENİDEN ÜRETME ADIMLARI', ...steps, '',
+      'ÖN DEĞERLENDİRME', draft.triageReasoning,
+    ].join('\n');
+  }
+
   const lines: string[] = [
     draft.title,
     '='.repeat(Math.min(72, draft.title.length)),
@@ -170,13 +184,7 @@ export function formatPlainText(draft: BugDraft): string {
     lines.push('');
   }
 
-  lines.push('YENİDEN ÜRETME ADIMLARI');
-  draft.stepsToReproduce.forEach((s, idx) => lines.push(`${idx + 1}. ${s}`));
-  lines.push('');
-
-  lines.push('BEKLENEN / GERÇEKLEŞEN');
-  lines.push(`Beklenen: ${draft.expectedResult}`);
-  lines.push(`Gerçekleşen: ${draft.actualResult}`);
+  lines.push('YENİDEN ÜRETME ADIMLARI', ...steps, '', ...results);
 
   if (draft.missingInformation.length > 0) {
     lines.push('');

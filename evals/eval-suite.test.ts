@@ -245,10 +245,14 @@ it('Xray’e giden TXT son kapıda ham kimlik bilgilerini kaybeder, sipariş num
   expect(gradeXraySummaryNoPii(file, forbiddenRawStrings, orderNumber).passed).toBe(false);
   const fetchImpl = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ id: 42, testExecKey: 'QA-10', testKey: 'QA-20', status: 'TODO' }))
-    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    .mockResolvedValueOnce(Response.json({
+      id: 42, testExecKey: 'QA-10', testKey: 'QA-20', status: 'TODO',
+      evidences: [{ fileName: file.filename }],
+    }));
   const client = new JiraRestClient({ baseUrl: 'https://jira.example.test', target: 'data-center', pat: 'eval-test-pat', fetchImpl });
   await client.saveExecutionEvidence({ executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'keep', screenshots: [], files: [file] });
-  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
   const output = JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).evidences.add[0];
   const grade = gradeXraySummaryNoPii(output, forbiddenRawStrings, orderNumber);
   expect(grade.passed, grade.reason).toBe(true);

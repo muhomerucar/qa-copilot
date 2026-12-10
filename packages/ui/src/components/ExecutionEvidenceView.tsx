@@ -1,11 +1,19 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Camera } from 'lucide-react';
 import { MAX_BUNDLE_SCREENSHOTS, type EvidenceFile } from '@qa-copilot/core';
-import { ExecutionEvidenceError, ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionOutcomeSchema, type ExecutionOutcome } from '@qa-copilot/jira-kit';
+import {
+  ExecutionEvidenceError, ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionOutcomeSchema,
+  JiraIssueKeySchema, tryJiraConnectionKey, type ExecutionOutcome, type ExecutionTestsResult, type ExecutionVerification,
+} from '@qa-copilot/jira-kit';
 import { screenshotIssueMessage } from '../capture-hints.js';
-import { createExecutionPackageFiles, estimateExecutionZipKb, type ExecutionFindingPackage, type ExecutionPackageFileKind } from '../execution-package.js';
+import {
+  createExecutionPackageFiles, estimateExecutionZipKb, formatExecutionPackageSummary,
+  type ExecutionFindingPackage, type ExecutionPackageFileKind,
+} from '../execution-package.js';
 import type { HostBridge, JiraConnectionSettings, UiPreferences } from '../host-bridge.js';
+import { DisclosureSection } from './DisclosureSection.js';
 import { EvidenceCard } from './EvidenceCard.js';
+import { jiraTransferKey, type JiraTransferStore } from './jira-transfers.js';
 import { ScreenshotEditorModal } from './ScreenshotEditorModal.js';
 
 const PNG_PREFIX = 'data:image/png;base64,';
@@ -13,12 +21,14 @@ const evidenceDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: 
 const formatNumber = new Intl.NumberFormat('tr-TR');
 
 type ExecutionScreenshot = EvidenceFile & { capturedOn: string; unconfirmedRuns?: string[] };
+type TestLookup = { conn: JiraConnectionSettings; executionId: string; result: ExecutionTestsResult | null };
 
 interface ExecutionEvidenceViewProps {
   bridge: HostBridge;
   prefs: UiPreferences;
   notify: (message: string) => void;
   findingPackage: ExecutionFindingPackage | null;
+  transferStore: JiraTransferStore;
   /** Sekme görünür mü: Ayarlar'dan dönünce bağlantı yeniden kontrol edilir. */
   active?: boolean;
   onOpenSettings?: () => void;
@@ -26,19 +36,27 @@ interface ExecutionEvidenceViewProps {
 
 /** Arayüzdeki Türkçe sonuç adı; Xray'e PASS/FAIL olarak gider. */
 const OUTCOME_LABELS: Record<Exclude<ExecutionOutcome, 'keep'>, string> = { PASS: 'Geçti', FAIL: 'Başarısız' };
+const EVIDENCE_STATUS_LABELS: Record<ExecutionVerification, string> = {
+  confirmed: 'kayıtlı',
+  missing: 'eksik',
+  unconfirmed: 'doğrulanamadı',
+};
 
-export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, active = true, onOpenSettings }: ExecutionEvidenceViewProps) {
+export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, transferStore, active = true, onOpenSettings }: ExecutionEvidenceViewProps) {
   const fieldsId = useId();
   const [executionId, setExecutionId] = useState('');
   const [scenarioId, setScenarioId] = useState('');
   const [outcome, setOutcome] = useState<ExecutionOutcome>('keep');
   const [screenshots, setScreenshots] = useState<ExecutionScreenshot[]>([]);
   const [fileSelection, setFileSelection] = useState<{ bundleId: string; zip: boolean; txt: boolean } | null>(null);
+  const [defectSelection, setDefectSelection] = useState<{ scope: string; issueKey: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'capture' | 'save' | null>(null);
   const [permissionNeeded, setPermissionNeeded] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [feedback, setFeedback] = useState<string[]>([]);
+  const [lookup, setLookup] = useState<TestLookup>();
   const [runsToCheck, setRunsToCheck] = useState<string[]>([]);
   const editing = screenshots.find((shot) => shot.id === editingId);
   const hasScreenshots = screenshots.length > 0;
@@ -47,8 +65,11 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
   const includeTxt = selection?.txt ?? false;
   const hasSaveTarget = hasScreenshots || findingPackage !== null;
   const zipSizeKb = useMemo(() => active && findingPackage ? estimateExecutionZipKb(findingPackage) : 0, [active, findingPackage]);
-  const validExecution = ExecutionIssueIdSchema.safeParse(executionId).success;
-  const validScenario = ExecutionIssueIdSchema.safeParse(scenarioId).success;
+  const preview = useMemo(() => active && previewOpen && findingPackage ? formatExecutionPackageSummary(findingPackage.draft) : '',
+    [active, previewOpen, findingPackage]);
+  const execution = ExecutionIssueIdSchema.safeParse(executionId);
+  const lookupId = execution.success ? execution.data : undefined;
+  const scenario = ExecutionIssueIdSchema.safeParse(scenarioId);
   const connectionReady = prefs.jiraTarget === 'data-center' && Boolean(prefs.jiraBaseUrl.trim());
   const conn = useMemo<JiraConnectionSettings>(() => ({
     target: prefs.jiraTarget,
@@ -57,15 +78,51 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
     ...(prefs.jiraEmail.trim() ? { email: prefs.jiraEmail.trim() } : {}),
   }), [prefs.jiraTarget, prefs.jiraBaseUrl, prefs.jiraGatewayUrl, prefs.jiraEmail]);
   // null: henüz bilinmiyor. Erişim anahtarı yoksa kaydetmeden önce söylenir (kaydette sürpriz hata yok).
-  const [hasPat, setHasPat] = useState<boolean | null>(null);
+  const [patCheck, setPatCheck] = useState<{ conn: JiraConnectionSettings; found: boolean }>();
+  const hasPat = patCheck?.conn === conn ? patCheck.found : null;
   useEffect(() => {
     if (!active || !connectionReady || !bridge.jira) return undefined;
     let alive = true;
-    Promise.resolve(bridge.jira.hasSessionPat(conn)).then((found) => { if (alive) setHasPat(found); }).catch(() => undefined);
+    Promise.resolve(bridge.jira.hasSessionPat(conn)).then((found) => { if (alive) setPatCheck({ conn, found }); }).catch(() => undefined);
     return () => { alive = false; };
   }, [active, bridge.jira, conn, connectionReady]);
-  const canSave = connectionReady && hasPat !== false && validExecution && validScenario
-    && (hasScreenshots || includeZip || includeTxt);
+
+  const canList = active && connectionReady && hasPat === true && Boolean(bridge.jira?.listExecutionTests);
+  useEffect(() => {
+    const jira = bridge.jira;
+    if (!canList || !lookupId || !jira?.listExecutionTests) return undefined;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void jira.listExecutionTests!(conn, lookupId).then((result) => {
+        const matching = !JiraIssueKeySchema.safeParse(lookupId).success || result.executionKey === lookupId;
+        if (alive) setLookup({ conn, executionId: lookupId, result: matching ? result : null });
+      }).catch(() => {
+        if (alive) setLookup({ conn, executionId: lookupId, result: null });
+      });
+    }, 250);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [bridge.jira, canList, conn, lookupId]);
+  const catalog = canList && lookup?.conn === conn && lookup.executionId === lookupId ? lookup.result : undefined;
+  const checkingTests = canList && Boolean(lookupId) && catalog === undefined;
+  const testPicker = catalog?.complete ? catalog.tests : null;
+  const testOptions = catalog && !catalog.complete ? catalog.tests : [];
+  const selectedTestKey = scenario.success ? scenario.data : '';
+  const selectedTest = testPicker?.find(({ key }) => key === selectedTestKey);
+  const testMessage = checkingTests ? 'Koşumdaki testler okunuyor…'
+    : catalog === null ? 'Test listesi alınamadı. Test anahtarını gir.'
+    : catalog && !catalog.complete ? 'Liste kısmi. Test anahtarını da girebilirsin.'
+    : testPicker?.length === 0 ? 'Bu koşuma henüz test eklenmemiş.' : '';
+
+  const connectionKey = tryJiraConnectionKey(conn);
+  const defectScope = findingPackage && connectionKey ? jiraTransferKey(findingPackage.sanitized.id, connectionKey) : null;
+  const transfer = useSyncExternalStore(transferStore.subscribe,
+    () => defectScope ? transferStore.get(defectScope)?.result : undefined, () => undefined);
+  const defectKey = transfer?.status === 'created' || transfer?.status === 'partial' ? transfer.issueKey : undefined;
+  const includeDefect = Boolean(defectKey && defectSelection?.scope === defectScope && defectSelection.issueKey === defectKey);
+
+  const canSave = connectionReady && hasPat === true && execution.success && scenario.success
+    && !checkingTests && (!testPicker || selectedTest !== undefined)
+    && (hasScreenshots || includeZip || includeTxt || includeDefect);
   const needsPermission = permissionNeeded && Boolean(bridge.requestSitePermission);
 
   function selectFile(kind: ExecutionPackageFileKind, checked: boolean) {
@@ -73,11 +130,19 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
     setFileSelection({ bundleId: findingPackage.sanitized.id, zip: includeZip, txt: includeTxt, [kind]: checked });
   }
 
+  function markUnconfirmedScreenshots(run: string, names: readonly string[]) {
+    if (names.length === 0) return;
+    const attempted = new Set(names);
+    setScreenshots((current) => current.map((shot) => attempted.has(shot.name)
+      ? { ...shot, unconfirmedRuns: [...new Set([...(shot.unconfirmedRuns ?? []), run])] }
+      : shot));
+  }
+
   async function capture() {
     if (busy || !bridge.captureExecutionScreenshot || screenshots.length >= MAX_BUNDLE_SCREENSHOTS) return;
     setBusy('capture');
     setError('');
-    setSuccess('');
+    setFeedback([]);
     try {
       if (needsPermission && !(await bridge.requestSitePermission?.({ refreshRecording: false }))) {
         setError('Ekran görüntüsü almak için site izni ver.');
@@ -105,7 +170,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
     if (busy || !canSave || !jira?.saveExecutionEvidence) return;
     setBusy('save');
     setError('');
-    setSuccess('');
+    setFeedback([]);
     let attemptedRun: string | undefined;
     try {
       const kinds: ExecutionPackageFileKind[] = [];
@@ -116,6 +181,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
         executionId,
         scenarioId,
         outcome,
+        ...(includeDefect ? { defectKey } : {}),
         screenshots: screenshots.map((shot) => ({
           filename: shot.name, capturedOn: shot.capturedOn, data: shot.dataUrl?.slice(PNG_PREFIX.length),
         })),
@@ -129,15 +195,50 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
       const { files: checkedFiles, ...evidence } = payload.data;
       attemptedRun = `${evidence.executionId} / ${evidence.scenarioId}`;
       const result = await jira.saveExecutionEvidence(conn, { ...evidence, ...(checkedFiles.length ? { files: checkedFiles } : {}) });
-      const status = result.outcome === 'keep' ? '' : ` Sonuç “${OUTCOME_LABELS[result.outcome]}” olarak kaydedildi.`;
+      const run = `${result.executionKey} / ${result.scenarioKey}`;
+      const received = new Map(result.evidenceResults?.map(({ filename, status }) => [filename, status]));
+      const statusOf = (filename: string) => received.get(filename) ?? 'unconfirmed';
+      const items = [
+        ...evidence.screenshots.map(({ filename }, index) => ({ label: `${index + 1}. görüntü`, status: statusOf(filename) })),
+        ...checkedFiles.map(({ filename, contentType }) => ({
+          label: contentType === 'application/zip' ? 'Bulgu paketi' : 'Okunur özet', status: statusOf(filename),
+        })),
+      ];
+      const outcomeVerified = evidence.outcome === 'keep' || (result.outcome === evidence.outcome && result.outcomeStatus === 'confirmed');
+      const defectStatus = result.defectResult?.issueKey === evidence.defectKey ? result.defectResult?.status : undefined;
+      const defectMessage = evidence.defectKey
+        ? defectStatus === 'confirmed' ? `${evidence.defectKey} koşuma bağlandı.`
+          : defectStatus === 'missing' ? `${evidence.defectKey} koşum bağlantısı eksik.`
+            : `${evidence.defectKey} koşum bağlantısı doğrulanamadı.`
+        : undefined;
+
+      if (items.some(({ status }) => status !== 'confirmed') || !outcomeVerified || (evidence.defectKey && defectStatus !== 'confirmed')) {
+        setFeedback([
+          `${run} koşumu`,
+          ...items.map(({ label, status }) => `${label} ${EVIDENCE_STATUS_LABELS[status]}.`),
+          ...(defectMessage ? [defectMessage] : []),
+          ...(!outcomeVerified ? ['Koşum sonucu doğrulanamadı.'] : []),
+          'Eksik veya belirsiz öğeler için yeniden kaydet.',
+        ]);
+        setError(result.writeError ?? '');
+        markUnconfirmedScreenshots(run, evidence.screenshots.filter(({ filename }) => statusOf(filename) !== 'confirmed')
+          .map(({ filename }) => filename));
+        return;
+      }
+
+      const status = evidence.outcome === 'keep' ? '' : ` Sonuç “${OUTCOME_LABELS[evidence.outcome]}” olarak kaydedildi.`;
       const recordedItems = [];
       if (evidence.screenshots.length) recordedItems.push(`${evidence.screenshots.length} görüntü`);
       if (includeZip) recordedItems.push('bulgu paketi');
       if (includeTxt) recordedItems.push('okunur özet');
       const recorded = recordedItems.length > 1 ? `${recordedItems.slice(0, -1).join(', ')} ve ${recordedItems.at(-1)}` : recordedItems[0];
-      setSuccess(`${result.executionKey} / ${result.scenarioKey} koşumunda ${recorded} kayıtlı.${status}`);
+      setFeedback([
+        ...(recorded ? [`${run} koşumunda ${recorded} kayıtlı.${status}`] : status ? [status.trim()] : []),
+        ...(defectMessage ? [defectMessage] : []),
+      ]);
       setScreenshots([]);
       setFileSelection(null);
+      setDefectSelection(null);
       setOutcome('keep');
     } catch (err) {
       if (attemptedRun === undefined) {
@@ -145,11 +246,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
       } else {
         setError(err instanceof Error ? err.message : 'Koşum kaydedilemedi. Tekrar dene.');
         // Bağlantı koptuğunda istek Jira'da tamamlanmış olabilir.
-        const run = attemptedRun;
-        const attempted = new Set(screenshots.map(({ name }) => name));
-        setScreenshots((current) => current.map((shot) => attempted.has(shot.name)
-          ? { ...shot, unconfirmedRuns: [...new Set([...(shot.unconfirmedRuns ?? []), run])] }
-          : shot));
+        markUnconfirmedScreenshots(attemptedRun, screenshots.map(({ name }) => name));
       }
     } finally {
       setBusy(null);
@@ -157,34 +254,69 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
   }
 
   const ids = [
-    { key: 'execution', label: 'Koşum kaydı', value: executionId, setValue: setExecutionId, valid: validExecution },
-    { key: 'scenario', label: 'Test kaydı', value: scenarioId, setValue: setScenarioId, valid: validScenario },
+    { key: 'execution', label: 'Koşum kaydı', value: executionId, valid: execution.success },
+    { key: 'scenario', label: 'Test kaydı', value: scenarioId, valid: scenario.success },
   ];
 
   return (
     <form className="qc-stack qc-execution-form" onSubmit={(event) => void save(event)}>
       <div>
         <h1 className="qc-page-title">Koşuma kanıt ekle</h1>
-        <p className="qc-page-sub">Xray’deki koşum ve test kaydının anahtarını gir.</p>
+        <p className="qc-page-sub">Koşum kaydını gir ve ilgili testi seç.</p>
       </div>
       <fieldset className="qc-fieldset qc-stack" disabled={busy !== null} aria-label="Koşum bilgileri">
         <div className="qc-execution-ids">
-          {ids.map(({ key, label, value, setValue, valid }) => {
+          {ids.map(({ key, label, value, valid }) => {
+            const isTest = key === 'scenario';
             const invalid = Boolean(value.trim()) && !valid;
+            const id = `${fieldsId}-${key}`;
             return (
               <div className="qc-minw-0" key={key}>
-                <label className="qc-label" htmlFor={`${fieldsId}-${key}`}>{label}</label>
-                <input
-                  className="qc-input" id={`${fieldsId}-${key}`} value={value}
-                  onChange={(event) => setValue(event.target.value)} maxLength={255}
-                  autoComplete="off" spellCheck={false} placeholder={key === 'execution' ? 'Örn. QA-120' : 'Örn. QA-125'}
-                  required aria-invalid={invalid || undefined} aria-describedby={invalid ? `${fieldsId}-${key}-error` : undefined}
-                />
-                {invalid && <p className="qc-field-error" id={`${fieldsId}-${key}-error`}>Jira anahtarı ya da sayısal kimlik gir.</p>}
+                <label className="qc-label" htmlFor={id}>{label}</label>
+                {isTest && testPicker ? (
+                  <select
+                    id={id} className="qc-select" value={selectedTest?.key ?? ''}
+                    required disabled={testPicker.length === 0}
+                    aria-describedby={testMessage ? `${fieldsId}-test-message` : selectedTest?.summary ? `${id}-summary` : undefined}
+                    onChange={(event) => { setScenarioId(event.target.value); setFeedback([]); }}
+                  >
+                    <option value="">Test seç…</option>
+                    {testPicker.map(({ key: testKey, summary }) => (
+                      <option key={testKey} value={testKey}>
+                        {summary && testKey !== selectedTest?.key ? `${testKey} — ${summary}` : testKey}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    className="qc-input" id={id} value={value} maxLength={255}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      if (isTest) setScenarioId(next);
+                      else {
+                        setExecutionId(next);
+                        if (bridge.jira?.listExecutionTests && next.trim().toUpperCase() !== lookupId) setScenarioId('');
+                      }
+                      setFeedback([]);
+                    }}
+                    autoComplete="off" spellCheck={false} placeholder={isTest ? 'Örn. QA-125' : 'Örn. QA-120'}
+                    list={isTest && testOptions.length > 0 ? `${fieldsId}-test-options` : undefined}
+                    disabled={isTest && checkingTests} required aria-invalid={invalid || undefined}
+                    aria-describedby={invalid ? `${id}-error` : isTest && testMessage ? `${fieldsId}-test-message` : undefined}
+                  />
+                )}
+                {isTest && selectedTest?.summary && <p className="qc-row-meta qc-m-0" id={`${id}-summary`}>{selectedTest.summary}</p>}
+                {invalid && <p className="qc-field-error" id={`${id}-error`}>Jira anahtarı ya da sayısal kimlik gir.</p>}
               </div>
             );
           })}
         </div>
+        {testOptions.length > 0 && (
+          <datalist id={`${fieldsId}-test-options`}>
+            {testOptions.map(({ key, summary }) => <option key={key} value={key}>{summary}</option>)}
+          </datalist>
+        )}
+        {testMessage && <p className="qc-row-meta qc-m-0" id={`${fieldsId}-test-message`} role="status">{testMessage}</p>}
         <div>
           <label className="qc-label" htmlFor={`${fieldsId}-outcome`}>Koşum sonucu</label>
           <select
@@ -229,6 +361,22 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
             />
             <span>Okunur özet (.txt)</span>
           </label>
+          {defectKey && defectScope && (
+            <label className="qc-request-option">
+              <input
+                type="checkbox" className="qc-checkbox" checked={includeDefect}
+                onChange={(event) => setDefectSelection(event.target.checked ? { scope: defectScope, issueKey: defectKey } : null)}
+                aria-labelledby={`${fieldsId}-defect-label`} aria-describedby={`${fieldsId}-defect-key`}
+              />
+              <span className="qc-minw-0">
+                <span id={`${fieldsId}-defect-label`}>Jira bulgusunu koşuma bağla</span>
+                <span className="qc-row-meta" id={`${fieldsId}-defect-key`}>{defectKey}</span>
+              </span>
+            </label>
+          )}
+          <DisclosureSection id={`${fieldsId}-preview`} title="Özeti önizle" open={previewOpen} onToggle={() => setPreviewOpen(!previewOpen)}>
+            {previewOpen && <pre className="qc-code" role="region" aria-label="Maskelenmiş özet" tabIndex={0}>{preview}</pre>}
+          </DisclosureSection>
         </fieldset>
       )}
       {!connectionReady && <p className="qc-row-meta qc-m-0">Ayarlar bölümünde Jira Data Center bağlantısını kur.</p>}
@@ -265,7 +413,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, a
       <div role="status" aria-atomic="true">
         {busy === 'save' && <span className="qc-wrap-row"><span className="qc-spin" aria-hidden="true" /> Koşuma kaydediliyor…</span>}
         {busy === 'capture' && 'Ekran görüntüsü alınıyor…'}
-        {success}
+        {feedback.map((line) => <p key={line} className="qc-row-meta qc-m-0">{line}</p>)}
       </div>
 
       {editing?.dataUrl && (

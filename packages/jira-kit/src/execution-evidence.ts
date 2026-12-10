@@ -9,6 +9,7 @@ export const ExecutionIssueIdSchema = z.string().trim().max(255).toUpperCase().p
 
 export const MAX_EXECUTION_EVIDENCE_BASE64_CHARS = 20 * 1024 * 1024;
 export const MAX_EXECUTION_EVIDENCE_TEXT_BYTES = 256 * 1024;
+export const MAX_EXECUTION_TESTS = 2_000;
 const EVIDENCE_UUID_PATTERN = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const ExecutionEvidenceFilenameSchema = z.string().regex(new RegExp(String.raw`^qa-evidence-${EVIDENCE_UUID_PATTERN}\.png$`));
 const ExecutionEvidenceFileNameSchema = z.string().regex(new RegExp(String.raw`^qa-evidence-${EVIDENCE_UUID_PATTERN}\.(zip|txt)$`));
@@ -21,6 +22,16 @@ const evidencePrefixes = {
 };
 export const ExecutionOutcomeSchema = z.enum(['keep', 'PASS', 'FAIL']);
 export type ExecutionOutcome = z.infer<typeof ExecutionOutcomeSchema>;
+
+export const ExecutionTestsResultSchema = z.object({
+  executionKey: JiraIssueKeySchema,
+  tests: z.array(z.object({
+    key: JiraIssueKeySchema,
+    summary: z.string().max(500).optional(),
+  })).max(MAX_EXECUTION_TESTS),
+  complete: z.boolean(),
+});
+export type ExecutionTestsResult = z.infer<typeof ExecutionTestsResultSchema>;
 
 function isBase64(data: string): boolean {
   return data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(data);
@@ -56,6 +67,7 @@ export const ExecutionEvidenceInputSchema = z.object({
   executionId: ExecutionIssueIdSchema,
   scenarioId: ExecutionIssueIdSchema,
   outcome: ExecutionOutcomeSchema,
+  defectKey: JiraIssueKeySchema.optional(),
   screenshots: z.array(z.object({
     filename: ExecutionEvidenceFilenameSchema,
     capturedOn: z.string().date().optional(),
@@ -64,18 +76,32 @@ export const ExecutionEvidenceInputSchema = z.object({
     ),
   }).strict()).max(MAX_BUNDLE_SCREENSHOTS),
   files: z.array(ExecutionEvidenceFileSchema).max(2).default([]),
-}).strict().refine(({ screenshots, files }) => {
+}).strict().refine(({ screenshots, files, defectKey }) => {
   const items = [...screenshots, ...files];
-  return items.length > 0 &&
+  return (items.length > 0 || defectKey !== undefined) &&
     items.reduce((total, item) => total + item.data.length, 0) <= MAX_EXECUTION_EVIDENCE_BASE64_CHARS &&
     new Set(items.map((item) => item.filename)).size === items.length;
 });
 export type ExecutionEvidenceInput = z.input<typeof ExecutionEvidenceInputSchema>;
 
+const ExecutionVerificationSchema = z.enum(['confirmed', 'missing', 'unconfirmed']);
+export type ExecutionVerification = z.infer<typeof ExecutionVerificationSchema>;
+
 export const ExecutionEvidenceResultSchema = z.object({
   executionKey: JiraIssueKeySchema,
   scenarioKey: JiraIssueKeySchema,
   outcome: ExecutionOutcomeSchema,
+  // Eski Gateway yanıtları doğrulama alanlarını taşımayabilir.
+  evidenceResults: z.array(z.object({
+    filename: z.union([ExecutionEvidenceFilenameSchema, ExecutionEvidenceFileNameSchema]),
+    status: ExecutionVerificationSchema,
+  })).max(MAX_BUNDLE_SCREENSHOTS + 2).optional(),
+  defectResult: z.object({
+    issueKey: JiraIssueKeySchema,
+    status: ExecutionVerificationSchema,
+  }).optional(),
+  outcomeStatus: ExecutionVerificationSchema.optional(),
+  writeError: z.string().max(300).optional(),
 });
 export type ExecutionEvidenceResult = z.infer<typeof ExecutionEvidenceResultSchema>;
 
@@ -96,6 +122,10 @@ export async function writeExecutionEvidenceInOrder<T>(key: string, write: () =>
 }
 
 /** Xray'deki UUID yeniden denemeyi, tarih ve sıra numarası ise okunabilir adı belirler. */
+export function executionEvidenceUuid(filename: string): string | undefined {
+  return datedEvidenceName.exec(filename)?.[2] ?? rawEvidenceName.exec(filename)?.[1];
+}
+
 export function nameNewExecutionEvidence(
   items: readonly (ExecutionEvidenceInput['screenshots'][number] | ExecutionEvidenceFile)[],
   existingNames: readonly string[],
@@ -105,7 +135,7 @@ export function nameNewExecutionEvidence(
   for (const filename of existingNames) {
     const dated = datedEvidenceName.exec(filename);
     if (dated) usedNumbers.add(dated[1]!);
-    const uuid = dated?.[2] ?? rawEvidenceName.exec(filename)?.[1];
+    const uuid = executionEvidenceUuid(filename);
     if (uuid) uploadedUuids.add(uuid);
   }
 

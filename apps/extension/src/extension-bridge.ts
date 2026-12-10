@@ -21,7 +21,7 @@ import {
   toChromeOriginPattern,
 } from './capture-guard.js';
 import { STORAGE_REDACTION_RULES_KEY } from './bundle-store.js';
-import { ExecutionEvidenceResultSchema } from '@qa-copilot/jira-kit';
+import { ExecutionEvidenceResultSchema, ExecutionTestsResultSchema } from '@qa-copilot/jira-kit';
 import { z } from 'zod';
 import type {
   JiraAttachmentInput,
@@ -264,6 +264,18 @@ export function createExtensionHostBridge(): HostBridge {
       const result = await sendJiraRpc<unknown>({ type: 'JIRA_SAVE_EXECUTION_EVIDENCE', conn, payload });
       const parsed = ExecutionEvidenceResultSchema.safeParse(result);
       if (!parsed.success) throw new Error('Koşumun kaydedildiği doğrulanamadı. Jira’da koşumu kontrol et.');
+      return parsed.data;
+    },
+
+    async listExecutionTests(conn, executionId) {
+      // Liste kendiliğinden yüklenir. İzin penceresi yalnızca kullanıcı eylemiyle açılabilir.
+      const origin = toChromeOriginPattern(conn.gatewayUrl?.trim() || conn.baseUrl);
+      if (origin && chrome.permissions?.contains && !(await chrome.permissions.contains({ origins: [origin] }))) {
+        throw new Error('Testleri okumak için Jira bağlantısı gerekir.');
+      }
+      const result = await sendJiraRpc<unknown>({ type: 'JIRA_LIST_EXECUTION_TESTS', conn, executionId });
+      const parsed = ExecutionTestsResultSchema.safeParse(result);
+      if (!parsed.success) throw new Error('Koşumdaki testler okunamadı.');
       return parsed.data;
     },
 

@@ -48,7 +48,7 @@ import type { HostBridge, UiPreferences } from '../host-bridge.js';
 import { DynamicFieldInput } from './DynamicFieldInput.js';
 import { StateView } from './StateView.js';
 import { FieldMeta } from './FieldMeta.js';
-import { createJiraTransferStore, type JiraFormDetails, type JiraTransfer, type JiraTransferStore } from './jira-transfers.js';
+import { createJiraTransferStore, jiraTransferKey, type JiraFormDetails, type JiraTransfer, type JiraTransferStore } from './jira-transfers.js';
 import {
   buildJiraFieldPrefScope,
   loadJiraFieldPrefs,
@@ -144,7 +144,7 @@ export function JiraExportView({
     [prefs.jiraTarget, prefs.jiraBaseUrl, prefs.jiraGatewayUrl, prefs.jiraEmail],
   );
   const connectionKey = tryJiraConnectionKey(conn);
-  const transferKey = JSON.stringify([sanitizedBundle.id, connectionKey]);
+  const transferKey = jiraTransferKey(sanitizedBundle.id, connectionKey);
   const transfer = useSyncExternalStore(transfers.subscribe, () => transfers.get(transferKey), () => undefined);
   const form = useSyncExternalStore(transfers.subscribe, () => transfers.getForm(transferKey), () => undefined);
   const projectInput = form?.projectInput ?? (prefs.jiraProjectKey || teamProfiles[0]?.projectKey || '');

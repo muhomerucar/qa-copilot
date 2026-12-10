@@ -32,13 +32,19 @@ import { normalizeJiraBaseUrl, resolveJiraRestUrl } from './jira-url.js';
 import {
   ExecutionEvidenceError,
   ExecutionEvidenceInputSchema,
+  ExecutionIssueIdSchema,
+  ExecutionTestsResultSchema,
   MAX_EXECUTION_EVIDENCE_BASE64_CHARS,
   MAX_EXECUTION_EVIDENCE_TEXT_BYTES,
+  MAX_EXECUTION_TESTS,
   decodeExecutionEvidenceText,
+  executionEvidenceUuid,
   nameNewExecutionEvidence,
   writeExecutionEvidenceInOrder,
   type ExecutionEvidenceInput,
   type ExecutionEvidenceResult,
+  type ExecutionTestsResult,
+  type ExecutionVerification,
 } from './execution-evidence.js';
 import { bytesToBase64, stripImageMetadataFromDataUrl } from './image-metadata.js';
 import { JiraHttpError } from './jira-errors.js';
@@ -72,7 +78,19 @@ const XrayTestRunSchema = z.object({
   testKey: JiraIssueKeySchema,
   status: z.string(),
   evidences: z.array(z.object({ fileName: z.string() })).nullish(),
+  defects: z.array(z.object({ key: JiraIssueKeySchema })).nullish(),
 });
+const XrayExecutionTestsSchema = z.array(z.object({
+  key: JiraIssueKeySchema,
+  summary: z.string().max(500).nullish(),
+})).max(MAX_EXECUTION_TESTS);
+const MAX_EXECUTION_TEST_PAGES = 40;
+
+function verificationStatus(found: boolean, observed: boolean): ExecutionVerification {
+  if (found) return 'confirmed';
+  return observed ? 'missing' : 'unconfirmed';
+}
+
 const JiraErrorResponseSchema = z.object({
   errors: z.record(z.string().max(150), z.string().max(1500)).optional(),
   errorMessages: z.array(z.string().max(1500)).max(30).optional(),
@@ -329,15 +347,72 @@ export class JiraRestClient {
     return writeExecutionEvidenceInOrder(key, () => this.updateExecutionRun(executionKey, scenarioKey, parsed.data));
   }
 
-  private async updateExecutionRun(
+  async listExecutionTests(executionId: string): Promise<ExecutionTestsResult> {
+    if (this.cfg.target !== 'data-center') {
+      throw new ExecutionEvidenceError('Koşum testlerini okumak için Jira Data Center bağlantısı seç.');
+    }
+    const input = ExecutionIssueIdSchema.safeParse(executionId);
+    if (!input.success) throw new ExecutionEvidenceError('Koşum kaydının anahtarını kontrol et.');
+    const executionKey = await this.executionIssueKey(input.data);
+    const url = `${this.baseUrl}/rest/raven/1.0/api/testexec/${encodeURIComponent(executionKey)}/test`;
+    const headers = this.jsonHeaders();
+    const signal = AbortSignal.timeout(this.cfg.timeoutMs ?? 30_000);
+    const tests = new Map<string, string>();
+    let complete = false;
+    for (let page = 1; page <= MAX_EXECUTION_TEST_PAGES && tests.size < MAX_EXECUTION_TESTS; page++) {
+      // Sayfa boyutunu Xray'in sunucu ayarına bırak.
+      const response = await this.fetchImpl(`${url}?page=${page}`, { headers, signal }).catch(() => null);
+      const rows = XrayExecutionTestsSchema.safeParse(response?.ok ? await response.json().catch(() => null) : null);
+      if (!rows.success) {
+        if (!tests.size) throw new ExecutionEvidenceError('Test listesi okunamadı. Koşum kaydını kontrol et.');
+        break;
+      }
+      if (rows.data.length === 0) {
+        complete = true;
+        break;
+      }
+      const previousSize = tests.size;
+      for (const { key, summary } of rows.data) {
+        if (!tests.has(key)) tests.set(key, summary?.trim() ?? '');
+        if (tests.size === MAX_EXECUTION_TESTS) break;
+      }
+      // Bazı sunucular sayfa numarasını yok sayıp aynı kayıtları döndürür.
+      if (tests.size === previousSize) break;
+    }
+
+    const unlabelled = [...tests.keys()].filter((key) => !tests.get(key));
+    for (let offset = 0; offset < unlabelled.length; offset += 50) {
+      const keys = unlabelled.slice(offset, offset + 50);
+      const response = await this.fetchImpl(`${this.baseUrl}${this.apiBase}/search`, {
+        method: 'POST',
+        headers,
+        signal,
+        body: JSON.stringify({ jql: `key in (${keys.map((key) => `"${key}"`).join(',')})`, fields: ['summary'], maxResults: keys.length }),
+      }).catch(() => null);
+      if (!response?.ok) break;
+      const result = JiraSearchResponseSchema.safeParse(await response.json().catch(() => null));
+      if (!result.success) break;
+      for (const { key, fields } of result.data.issues) {
+        if (keys.includes(key) && fields?.summary) tests.set(key, fields.summary.trim());
+      }
+    }
+
+    return ExecutionTestsResultSchema.parse({
+      executionKey,
+      complete,
+      tests: [...tests].map(([key, summary]) => ({
+        key,
+        ...(summary ? { summary: redactText(summary).sanitized.slice(0, 500) } : {}),
+      })),
+    });
+  }
+
+  private async readExecutionRun(
+    url: string,
     executionKey: string,
     scenarioKey: string,
-    { outcome, screenshots, files }: z.output<typeof ExecutionEvidenceInputSchema>,
-  ): Promise<ExecutionEvidenceResult> {
-    const endpoint = `${this.baseUrl}/rest/raven/1.0/api/testrun`;
-    const query = new URLSearchParams({ testExecIssueKey: executionKey, testIssueKey: scenarioKey });
-    const headers = this.jsonHeaders();
-    const response = await this.fetchImpl(`${endpoint}?${query}`, { headers }).catch(() => {
+  ): Promise<z.infer<typeof XrayTestRunSchema>> {
+    const response = await this.fetchImpl(url, { headers: this.jsonHeaders() }).catch(() => {
       throw new ExecutionEvidenceError('Jira’ya ulaşılamadı. Bağlantıyı kontrol edip tekrar dene.');
     });
     const missingRun = 'Bu iki kimlikle koşum bulunamadı. Senaryonun koşuma eklendiğini kontrol et.';
@@ -348,9 +423,22 @@ export class JiraRestClient {
     if (run.data.testExecKey !== executionKey || run.data.testKey !== scenarioKey) {
       throw new ExecutionEvidenceError(missingRun);
     }
+    return run.data;
+  }
 
-    const existingNames = run.data.evidences?.map(({ fileName }) => fileName) ?? [];
-    const add = nameNewExecutionEvidence([...screenshots, ...files], existingNames).map(({ filename, data, contentType }) => {
+  private async updateExecutionRun(
+    executionKey: string,
+    scenarioKey: string,
+    { outcome, screenshots, files, defectKey }: z.output<typeof ExecutionEvidenceInputSchema>,
+  ): Promise<ExecutionEvidenceResult> {
+    const endpoint = `${this.baseUrl}/rest/raven/1.0/api/testrun`;
+    const query = new URLSearchParams({ testExecIssueKey: executionKey, testIssueKey: scenarioKey });
+    const url = `${endpoint}?${query}`;
+    const run = await this.readExecutionRun(url, executionKey, scenarioKey);
+
+    const requestedFiles = [...screenshots, ...files];
+    const existingNames = run.evidences?.map(({ fileName }) => fileName) ?? [];
+    const add = nameNewExecutionEvidence(requestedFiles, existingNames).map(({ filename, data, contentType }) => {
       if (contentType === 'application/zip') return { filename, contentType, data };
       if (contentType === 'text/plain') {
         const text = decodeExecutionEvidenceText(data);
@@ -367,21 +455,44 @@ export class JiraRestClient {
     if (add.reduce((total, file) => total + file.data.length, 0) > MAX_EXECUTION_EVIDENCE_BASE64_CHARS) {
       throw new ExecutionEvidenceError('Kanıtlar çok büyük. Birkaç öğeyi çıkarıp tekrar dene.');
     }
-    const shouldSetStatus = outcome !== 'keep' && outcome !== run.data.status;
-    if (add.length || shouldSetStatus) {
-      const saved = await this.fetchImpl(`${endpoint}/${run.data.id}`, {
+    const shouldSetStatus = outcome !== 'keep' && outcome !== run.status;
+    const alreadyLinked = run.defects?.some(({ key }) => key === defectKey) ?? false;
+    const shouldLinkDefect = defectKey !== undefined && !alreadyLinked;
+    let verifiedRun: typeof run | null = run;
+    let writeError: string | undefined;
+    if (add.length || shouldSetStatus || shouldLinkDefect) {
+      const saved = await this.fetchImpl(`${endpoint}/${run.id}`, {
         method: 'PUT',
-        headers,
+        headers: this.jsonHeaders(),
         body: JSON.stringify({
           ...(shouldSetStatus ? { status: outcome } : {}),
           ...(add.length ? { evidences: { add } } : {}),
+          ...(shouldLinkDefect ? { defects: { add: [defectKey] } } : {}),
         }),
-      }).catch(() => {
-        throw new ExecutionEvidenceError('Kaydın sonucu doğrulanamadı. Jira’da koşumu kontrol et veya yeniden dene.');
-      });
-      if (!saved.ok) throw new ExecutionEvidenceError(`Koşum kaydedilemedi (HTTP ${saved.status}). Jira’da koşumu kontrol et.`);
+      }).catch(() => null);
+      if (saved && !saved.ok) writeError = `Koşum yazma isteği başarısız oldu (HTTP ${saved.status}).`;
+      // Yanıt kaybolmuş olsa da yazma uygulanmış olabilir. Aynı koşumdan tekrar oku.
+      const observed = await this.readExecutionRun(url, executionKey, scenarioKey).catch(() => null);
+      verifiedRun = observed?.id === run.id ? observed : null;
     }
-    return { executionKey, scenarioKey, outcome };
+
+    const observedFiles = verifiedRun?.evidences;
+    const names = observedFiles === undefined ? existingNames : (observedFiles ?? []).map(({ fileName }) => fileName);
+    const uploadedUuids = new Set(names.map(executionEvidenceUuid).filter(Boolean));
+    const evidenceResults = requestedFiles.map(({ filename }) => ({
+      filename, status: verificationStatus(uploadedUuids.has(executionEvidenceUuid(filename)), observedFiles !== undefined),
+    }));
+    const observedDefects = verifiedRun?.defects;
+    const defectStatus = verificationStatus(
+      observedDefects === undefined ? alreadyLinked : (observedDefects ?? []).some(({ key }) => key === defectKey),
+      observedDefects !== undefined,
+    );
+    return {
+      executionKey, scenarioKey, outcome, evidenceResults,
+      ...(defectKey ? { defectResult: { issueKey: defectKey, status: defectStatus } } : {}),
+      ...(outcome !== 'keep' ? { outcomeStatus: verificationStatus(verifiedRun?.status === outcome, verifiedRun !== null) } : {}),
+      ...(writeError ? { writeError } : {}),
+    };
   }
 
   private async executionIssueKey(id: string): Promise<string> {

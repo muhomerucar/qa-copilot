@@ -1,5 +1,5 @@
 import { JiraTargetSchema, NetworkRequestSchema } from '@qa-copilot/core';
-import { ExecutionEvidenceInputSchema, JiraAttachmentInputSchema, JiraIssueKeySchema, JiraIssueLinkInputSchema, JiraSubmissionPayloadSchema, JiraTeamProviderSchema } from '@qa-copilot/jira-kit';
+import { ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, JiraAttachmentInputSchema, JiraIssueKeySchema, JiraIssueLinkInputSchema, JiraSubmissionPayloadSchema, JiraTeamProviderSchema } from '@qa-copilot/jira-kit';
 import { LlmConnectionTargetSchema, LlmRequestIdSchema, LlmTestConnectionRequestSchema } from '@qa-copilot/ui/llm-runtime';
 import { z } from 'zod';
 
@@ -32,6 +32,7 @@ const SessionSecretSchema = z
 const JiraProjectKeySchema = z.string().min(1).max(255);
 
 const bare = <T extends string>(type: T) => z.object({ type: z.literal(type) }).strict();
+const JiraDataCenterConnectionSchema = JiraConnectionSettingsSchema.extend({ target: z.literal('data-center') });
 
 export const PANEL_MESSAGE_SCHEMAS = {
   GET_SESSION_STATE: bare('GET_SESSION_STATE'),
@@ -68,8 +69,13 @@ export const PANEL_MESSAGE_SCHEMAS = {
     .strict(),
   JIRA_SAVE_EXECUTION_EVIDENCE: z.object({
     type: z.literal('JIRA_SAVE_EXECUTION_EVIDENCE'),
-    conn: JiraConnectionSettingsSchema.extend({ target: z.literal('data-center') }),
+    conn: JiraDataCenterConnectionSchema,
     payload: ExecutionEvidenceInputSchema,
+  }).strict(),
+  JIRA_LIST_EXECUTION_TESTS: z.object({
+    type: z.literal('JIRA_LIST_EXECUTION_TESTS'),
+    conn: JiraDataCenterConnectionSchema,
+    executionId: ExecutionIssueIdSchema,
   }).strict(),
   JIRA_LIST_PROJECTS: z
     .object({ type: z.literal('JIRA_LIST_PROJECTS'), conn: JiraConnectionSettingsSchema })
@@ -173,6 +179,7 @@ export const PANEL_MESSAGE_REJECTION: Partial<Record<PanelMessageType, string>> 
   LLM_TEST_API_KEY: 'Geçersiz bağlantı testi isteği.',
   JIRA_TEST_CONNECTION: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_SAVE_EXECUTION_EVIDENCE: 'Koşum kimliklerini ve kanıtları kontrol et.',
+  JIRA_LIST_EXECUTION_TESTS: 'Koşum kaydının anahtarını kontrol et.',
   JIRA_LIST_PROJECTS: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_LIST_ISSUE_TYPES: 'Geçersiz Jira proje isteği.',
   JIRA_FETCH_CREATEMETA: 'Geçersiz Jira alan isteği.',

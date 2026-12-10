@@ -155,12 +155,13 @@ Jira kullanıyorsan:
 
 Bu akışı eklentide **Jira Data Center** bağlantısıyla kullanabilirsin. Önce yukarıdaki bağlantı adımlarını Jira adresin ve kişisel erişim anahtarınla (PAT) tamamlamalısın. **Bulgu kaydı / Koşum kanıtı** sekmeleri yalnızca Data Center adresi girildiğinde görünür.
 
-1. Yan panelde **Koşum kanıtı** sekmesini aç. **Koşum kaydı** alanına Xray'deki Test Execution kaydının Jira anahtarını, **Test kaydı** alanına ise o koşumdaki Test kaydının Jira anahtarını gir. İki alan da sayısal Jira kimliğini kabul eder.
+1. Yan panelde **Koşum kanıtı** sekmesini aç. **Koşum kaydı** alanına Xray’deki Test Execution kaydının Jira anahtarını veya sayısal kimliğini gir. **Test kaydı** alanında o çalıştırmaya bağlı testi seç. Liste alınamazsa Test kaydının Jira anahtarını ya da sayısal kimliğini elle girebilirsin.
 2. Görüntü ekleyeceksen test ettiğin sekme açıkken **Ekran görüntüsü al** düğmesine bas. Panel erişim isterse **Site izni ver** seçeneğini kullan. Bir gönderimde en fazla sekiz görüntü ekleyebilirsin.
 3. Göndermeden önce **Gizle veya vurgula** ile hassas alanları kapatabilir veya ilgili bölgeyi işaretleyebilirsin. Bir eki çıkarmak için **Görüntüyü kaldır** düğmesine bas.
-4. Bulgu kaydı’nda hazırladığın bir paket varsa **Bulgu paketinden** grubunda **Maskelenmiş bulgu paketi (.zip)** ve **Okunur özet (.txt)** seçenekleri görünür. İki kutu başlangıçta boştur ve seçtiğin bir ya da iki dosyayı ekran görüntüsü eklemeden de kaydedebilirsin.
-5. **Koşum sonucu** alanında **Geçti** (Xray'de PASS) veya **Başarısız** (FAIL) seç. Jira erişim anahtarın bağlı değilse ekran bunu söyler ve **Koşuma kaydet** devre dışı kalır. Yalnızca kanıt eklemek için **Mevcut sonucu koru** seçeneğini kullan. **Koşuma kaydet** düğmesine bas.
-6. Xray’de ilgili koşumu aç ve **Execution Evidence** bölümünü kontrol et. Görüntüler `qa-copilot-evidence YYYY-MM-DD (n) <görüntü-kimliği>.png` biçiminde adlandırılır.
+4. Bulgu kaydı’nda hazırladığın bir paket varsa **Bulgu paketinden** grubunda **Maskelenmiş bulgu paketi (.zip)** ve **Okunur özet (.txt)** seçenekleri görünür. **Özeti önizle** ile gönderilecek metni okuyabilir, başlangıçta boş olan kutuları işaretleyerek ekran görüntüsü eklemeden de kaydedebilirsin.
+5. Aynı paketten **Jira kaydı oluştur** ile bir Jira bulgusu oluşturduysan anahtarı paket seçeneklerinin altında görünür. **Jira bulgusunu koşuma bağla** seçeneğini işaretleyerek mevcut Jira kaydını seçtiğin koşuma bağla. Bağlantıyı dosya eklemeden de kaydedebilirsin.
+6. **Koşum sonucu** alanında **Geçti** (Xray’de PASS) veya **Başarısız** (FAIL) seç. Yalnızca kanıt veya bulgu bağlantısı eklemek için **Mevcut sonucu koru** seçeneğini kullan. Jira erişim anahtarın bağlı olduğunda **Koşuma kaydet** düğmesine bas.
+7. Panel gönderimden sonra Xray’i tekrar okur ve hangi eklerin kayıtlı olduğunu gösterir. Eksik veya doğrulanamamış bir öğe varsa **Koşuma kaydet** ile yeniden dene. Xray’de görünen ekler yinelenmez. Dosyaları koşumun **Execution Evidence** bölümünde açabilirsin.
 
 ---
 

@@ -34,6 +34,7 @@ import {
 import { redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
 import {
   ExecutionEvidenceResultSchema,
+  ExecutionTestsResultSchema,
   JiraCreateMetaSnapshotSchema,
   JiraFieldSearchOptionsSchema,
   JiraSessionCredentialSchema,
@@ -1136,6 +1137,24 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
             return result.data;
           }
           return makeJiraClient(msg.conn, pat).saveExecutionEvidence(msg.payload);
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_LIST_EXECUTION_TESTS': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const gw = msg.conn.gatewayUrl?.trim();
+          if (gw) {
+            const raw = await callGatewayOrThrow(gw, '/api/v1/jira/execution-tests', pat, {
+              baseUrl: msg.conn.baseUrl,
+              target: msg.conn.target,
+              executionId: msg.executionId,
+            });
+            const result = ExecutionTestsResultSchema.safeParse(raw);
+            if (!result.success) throw new Error('Koşumdaki testler okunamadı.');
+            return result.data;
+          }
+          return makeJiraClient(msg.conn, pat).listExecutionTests(msg.executionId);
         });
         sendResponse(res);
         return;

@@ -125,7 +125,7 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
   }
 });
 
-test('gerçek eklenti Xray koşumuna yalnızca maskelenmiş paket ve özet ekler', async ({}, testInfo) => {
+test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusunu ekler, eksik eki tamamlar', async ({}, testInfo) => {
   test.setTimeout(60_000);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-xray-package-'));
   const extensionPath = path.join(temp, 'extension');
@@ -133,7 +133,13 @@ test('gerçek eklenti Xray koşumuna yalnızca maskelenmiş paket ve özet ekler
   const shopOrigin = 'http://127.0.0.1';
   const email = 'xray.musteri@example.test';
   const xrayPath = '/rest/raven/1.0/api/testrun';
-  const uploads: Array<{ evidences: { add: Array<{ filename: string; contentType: string; data: string }> } }> = [];
+  const uploads: Array<{
+    evidences: { add: Array<{ filename: string; contentType: string; data: string }> };
+    defects?: { add: string[] };
+  }> = [];
+  const attached: Array<{ fileName: string }> = [];
+  const defects: Array<{ key: string }> = [];
+  let createdIssues = 0;
   let context: BrowserContext | undefined;
   try {
     fs.cpSync(distPath, extensionPath, { recursive: true });
@@ -177,12 +183,42 @@ test('gerçek eklenti Xray koşumuna yalnızca maskelenmiş paket ve özet ekler
       if (url.pathname === '/rest/api/2/myself' && request.method() === 'GET') {
         return route.fulfill({ json: { name: 'tester', displayName: 'Testçi', active: true } });
       }
+      if (url.pathname === '/rest/api/2/project') {
+        return route.fulfill({ json: [{ key: 'QA', name: 'Kalite ekibi' }] });
+      }
+      if (url.pathname === '/rest/api/2/issue/createmeta/QA/issuetypes') {
+        return route.fulfill({ json: { issueTypes: [{ id: '1', name: 'Bug', subtask: false }], isLast: true } });
+      }
+      if (url.pathname === '/rest/api/2/issue/createmeta/QA/issuetypes/1') {
+        return route.fulfill({ json: { fields: [], isLast: true } });
+      }
+      if (url.pathname === '/rest/api/2/issue' && request.method() === 'POST') {
+        createdIssues++;
+        return route.fulfill({ status: 201, json: { key: 'QA-302' } });
+      }
+      if (url.pathname === '/rest/api/2/issue/QA-302/attachments' && request.method() === 'POST') {
+        return route.fulfill({ json: [] });
+      }
+      if (url.pathname === '/rest/raven/1.0/api/testexec/QA-120/test') {
+        return route.fulfill({
+          json: url.searchParams.get('page') === '1' ? [
+            { key: 'QA-125', summary: 'Ödeme testi' },
+            { key: 'QA-126', summary: 'Kupon testi' },
+          ] : [],
+        });
+      }
       if (url.pathname === xrayPath && request.method() === 'GET') {
         expect(Object.fromEntries(url.searchParams)).toEqual({ testExecIssueKey: 'QA-120', testIssueKey: 'QA-125' });
-        return route.fulfill({ json: { id: 42, testExecKey: 'QA-120', testKey: 'QA-125', status: 'TODO', evidences: [] } });
+        return route.fulfill({ json: { id: 42, testExecKey: 'QA-120', testKey: 'QA-125', status: 'TODO', evidences: attached, defects } });
       }
       if (url.pathname === `${xrayPath}/42` && request.method() === 'PUT') {
-        uploads.push(request.postDataJSON());
+        const update = request.postDataJSON() as (typeof uploads)[number];
+        uploads.push(update);
+        const applied = uploads.length === 1
+          ? update.evidences.add.filter((entry) => entry.contentType === 'application/zip')
+          : update.evidences.add;
+        attached.push(...applied.map(({ filename }) => ({ fileName: filename })));
+        defects.push(...(update.defects?.add ?? []).map((key) => ({ key })));
         return route.fulfill({ status: 200 });
       }
       return route.fulfill({ status: 404 });
@@ -214,19 +250,41 @@ test('gerçek eklenti Xray koşumuna yalnızca maskelenmiş paket ve özet ekler
     await expect(panel.getByText(/Oturumda aktif/)).toBeVisible();
     await settings.click();
 
+    await panel.getByRole('button', { name: /Bulgu Kaydı/ }).first().click();
+    await panel.getByRole('button', { name: "Jira'ya aktar" }).click();
+    await panel.getByRole('combobox', { name: 'Jira projesi' }).fill('QA');
+    await expect(panel.getByText('Jira ek alan istemiyor; başlık ve açıklama hazır.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Jira kaydı oluştur' }).click();
+    await expect(panel.getByText('QA-302 Jira kaydı oluşturuldu.')).toBeVisible();
+
     await panel.getByRole('tab', { name: 'Koşum kanıtı' }).click();
     const form = panel.getByRole('tabpanel', { name: 'Koşum kanıtı' });
     const group = form.getByRole('group', { name: 'Bulgu paketinden' });
     const zip = group.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' });
     const txt = group.getByRole('checkbox', { name: 'Okunur özet (.txt)' });
     await form.getByLabel('Koşum kaydı').fill('QA-120');
-    await form.getByLabel('Test kaydı').fill('QA-125');
+    const tests = form.getByRole('combobox', { name: 'Test kaydı' });
+    await expect(tests.getByRole('option', { name: 'QA-125 — Ödeme testi' })).toHaveCount(1);
+    await expect(tests.getByRole('option', { name: 'QA-126 — Kupon testi' })).toHaveCount(1);
+    await tests.selectOption('QA-125');
+    await expect(tests).toHaveAccessibleDescription('Ödeme testi');
+    await expect(form.getByText('Ödeme testi', { exact: true })).toBeVisible();
     await expect(zip).not.toBeChecked();
     await expect(txt).not.toBeChecked();
     const save = form.getByRole('button', { name: 'Koşuma kaydet' });
+    const link = form.getByRole('checkbox', { name: 'Jira bulgusunu koşuma bağla' });
+    await expect(link).not.toBeChecked();
     await expect(save).toBeDisabled();
+    await form.getByRole('button', { name: 'Özeti önizle' }).click();
+    const preview = form.getByRole('region', { name: 'Maskelenmiş özet' });
+    await expect(preview).toContainText('Ödemeyi tamamla');
+    await expect(preview).not.toContainText(email);
+    await expect(preview).not.toContainText('TEKNİK KANIT ÖZETİ');
+    await expect(save).toBeDisabled();
+    const previewText = await preview.textContent();
     await zip.check();
     await txt.check();
+    await link.check();
     await expect(save).toBeEnabled();
     await expect(form.locator('.qc-btn-primary')).toHaveAccessibleName('Koşuma kaydet');
     await expect(panel.locator('.qc-toast')).toHaveCount(0);
@@ -234,14 +292,28 @@ test('gerçek eklenti Xray koşumuna yalnızca maskelenmiş paket ve özet ekler
       const left = (await zip.boundingBox())!;
       const right = (await txt.boundingBox())!;
       expect([left.x, left.height, left.width]).toEqual([right.x, right.height, right.width]);
-      await panel.screenshot({ path: testInfo.outputPath(`kosum-kaniti-${width}-${theme}.png`), animations: 'disabled' });
+      await panel.screenshot({ path: testInfo.outputPath(`kosum-kaniti-${width}-${theme}.png`), animations: 'disabled', fullPage: true });
     });
 
     await save.click();
-    await expect(form.getByRole('status')).toContainText('bulgu paketi ve okunur özet kayıtlı');
+    await expect(form.getByRole('status')).toContainText('Bulgu paketi kayıtlı.');
+    await expect(form.getByRole('status')).toContainText('Okunur özet eksik.');
+    await expect(form.getByRole('status')).toContainText('QA-302 koşuma bağlandı.');
     expect(uploads).toHaveLength(1);
     const entries = uploads[0]!.evidences.add;
     expect(entries).toHaveLength(2);
+    expect(uploads[0]?.defects).toEqual({ add: ['QA-302'] });
+    await form.getByRole('button', { name: 'Özeti önizle' }).click();
+    await panel.setViewportSize({ width: 420, height: 780 });
+    await panel.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => panel.evaluate(() => window.scrollY)).toBe(0);
+    await panel.screenshot({ path: testInfo.outputPath('kosum-kaniti-kismi-dogrulama.png'), animations: 'disabled', fullPage: true });
+    await save.click();
+    await expect(form.getByRole('status')).toContainText('bulgu paketi ve okunur özet kayıtlı');
+    expect(uploads).toHaveLength(2);
+    expect(uploads[1]?.evidences.add.map((entry) => entry.contentType)).toEqual(['text/plain']);
+    expect(uploads[1]?.defects).toBeUndefined();
+    expect(createdIssues).toBe(1);
     const archive = entries.find((entry) => entry.contentType === 'application/zip')!;
     const summary = entries.find((entry) => entry.contentType === 'text/plain')!;
     expect(archive.filename).toMatch(/^qa-copilot-paket .*\.zip$/);
@@ -254,6 +326,7 @@ test('gerçek eklenti Xray koşumuna yalnızca maskelenmiş paket ve özet ekler
     expect(json).toContain('api/checkout');
     expect(json).toContain('[REDACTED:EMAIL_');
     const readable = Buffer.from(summary.data, 'base64').toString();
+    expect(readable).toBe(previewText);
     expect(readable).toContain('Ödemeyi tamamla');
     expect(readable).toContain('500');
     for (const entry of [readable, ...Object.values(contents).map((bytes) => Buffer.from(bytes).toString())]) {
