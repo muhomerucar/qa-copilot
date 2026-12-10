@@ -24,6 +24,7 @@ import {
   tryJiraConnectionKey,
   projectMatchesFoldedQuery,
   buildJiraSubmissionPayload,
+  bytesToBase64,
   createEvidenceZip,
   describeJiraFieldErrors,
   pickDefaultIssueType,
@@ -92,12 +93,6 @@ function isMissingRequiredError(message: string): boolean {
 
 function unconfirmedResult(): JiraSubmissionResult {
   return { status: 'unknown', attachmentResults: [], linkResults: [] };
-}
-
-function uint8ToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
-  return btoa(bin);
 }
 
 const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{0,99}$/;
@@ -648,12 +643,13 @@ export function JiraExportView({
     if (attachZip) {
       const zipBytes = createEvidenceZip(sanitizedBundle, draft, redactionReport, {
         includeJiraArtifacts: true,
+        ...(redactionOptions ? { redactionOptions } : {}),
       });
       attachments.push({
         id: 'evidence-zip',
         filename: `qa-evidence-${projectKey.toLowerCase()}.zip`,
         mimeType: 'application/zip',
-        base64Content: uint8ToBase64(zipBytes),
+        base64Content: bytesToBase64(zipBytes),
         sizeBytes: zipBytes.byteLength,
       });
     }

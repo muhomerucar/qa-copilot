@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium, expect, test } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { launchExtension } from './launch.js';
 import AxeBuilder from '@axe-core/playwright';
 
 /** Giriş geçişleri bitmeden axe ölçerse ara opaklıktaki renkleri kontrast sanır; sonsuz animasyonlar beklenmez. */
-async function analyzeSettled(page: import('@playwright/test').Page) {
+async function analyzeSettled(page: Page) {
   await page.evaluate(() =>
     Promise.all(
       document
@@ -21,6 +22,23 @@ async function analyzeSettled(page: import('@playwright/test').Page) {
 
 
 const distPath = path.resolve(import.meta.dirname, '../dist');
+
+async function measureExecutionLayout(panel: Page, capture?: (width: number, theme: string) => Promise<unknown>) {
+  const form = panel.getByRole('tabpanel', { name: 'Koşum kanıtı' });
+  for (const theme of ['light', 'dark']) {
+    await panel.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+    for (const width of [320, 420, 1280]) {
+      await panel.setViewportSize({ width, height: 780 });
+      expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const left = (await form.getByLabel('Koşum kaydı').boundingBox())!;
+      const right = (await form.getByLabel('Test kaydı').boundingBox())!;
+      expect([left.y, left.height, left.width]).toEqual([right.y, right.height, right.width]);
+      await expect(form.locator('.qc-btn-primary')).toHaveCount(1);
+      expect((await analyzeSettled(panel)).violations).toEqual([]);
+      await capture?.(width, theme);
+    }
+  }
+}
 
 test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında taşmaz', async () => {
   test.setTimeout(60_000);
@@ -59,18 +77,7 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
     await capture.click();
     await expect(form.getByRole('alert')).toContainText('korumalı sayfa');
 
-    for (const theme of ['light', 'dark']) {
-      await panel.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
-      for (const width of [320, 420, 1280]) {
-        await panel.setViewportSize({ width, height: 780 });
-        expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-        const left = (await executionId.boundingBox())!;
-        const right = (await scenarioId.boundingBox())!;
-        expect([left.y, left.height, left.width]).toEqual([right.y, right.height, right.width]);
-        await expect(form.locator('.qc-btn-primary')).toHaveCount(1);
-        expect((await analyzeSettled(panel)).violations).toEqual([]);
-      }
-    }
+    await measureExecutionLayout(panel);
 
     await execution.focus();
     await execution.press('Home');
@@ -115,6 +122,147 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
   } finally {
     await context.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('gerçek eklenti Xray koşumuna yalnızca maskelenmiş paket ve özet ekler', async ({}, testInfo) => {
+  test.setTimeout(60_000);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-xray-package-'));
+  const extensionPath = path.join(temp, 'extension');
+  const jiraOrigin = 'https://jira.example.test';
+  const shopOrigin = 'http://127.0.0.1';
+  const email = 'xray.musteri@example.test';
+  const xrayPath = '/rest/raven/1.0/api/testrun';
+  const uploads: Array<{ evidences: { add: Array<{ filename: string; contentType: string; data: string }> } }> = [];
+  let context: BrowserContext | undefined;
+  try {
+    fs.cpSync(distPath, extensionPath, { recursive: true });
+    const manifestPath = path.join(extensionPath, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      host_permissions?: string[];
+      optional_host_permissions: string[];
+    };
+    const testOrigins = [`${shopOrigin}/*`, `${jiraOrigin}/*`];
+    fs.writeFileSync(manifestPath, JSON.stringify({
+      ...manifest,
+      host_permissions: [...(manifest.host_permissions ?? []), ...testOrigins],
+      optional_host_permissions: manifest.optional_host_permissions.filter((entry) => !testOrigins.includes(entry)),
+    }));
+    context = await launchExtension(path.join(temp, 'profile'), {
+      channel: 'chromium', headless: true,
+      args: [
+        `--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`,
+        '--host-resolver-rules=MAP jira.example.test ~NOTFOUND',
+      ],
+    });
+    await context.route(`${shopOrigin}/**`, (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/api/checkout') {
+        expect(url.searchParams.get('email')).toBe(email);
+        return route.fulfill({ status: 500, json: { problem: 'Ödeme tamamlanamadı' } });
+      }
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `
+        <!doctype html><html lang="tr"><title>Ödeme</title>
+        <button id="checkout">Ödemeyi tamamla</button>
+        <script>
+          document.querySelector('#checkout').addEventListener('click', () => fetch(
+            '/api/checkout?email=${email}', { method: 'POST' },
+          ));
+        </script>
+      ` });
+    });
+    await context.route(`${jiraOrigin}/**`, (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/rest/api/2/myself' && request.method() === 'GET') {
+        return route.fulfill({ json: { name: 'tester', displayName: 'Testçi', active: true } });
+      }
+      if (url.pathname === xrayPath && request.method() === 'GET') {
+        expect(Object.fromEntries(url.searchParams)).toEqual({ testExecIssueKey: 'QA-120', testIssueKey: 'QA-125' });
+        return route.fulfill({ json: { id: 42, testExecKey: 'QA-120', testKey: 'QA-125', status: 'TODO', evidences: [] } });
+      }
+      if (url.pathname === `${xrayPath}/42` && request.method() === 'PUT') {
+        uploads.push(request.postDataJSON());
+        return route.fulfill({ status: 200 });
+      }
+      return route.fulfill({ status: 404 });
+    });
+
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    const panel = await context.newPage();
+    await panel.setViewportSize({ width: 420, height: 780 });
+    await panel.goto(`chrome-extension://${new URL(worker.url()).host}/sidepanel.html`);
+    const recorded = await context.newPage();
+    await recorded.goto(`${shopOrigin}/checkout`);
+    await recorded.bringToFront();
+    await panel.getByRole('button', { name: 'Kaydı başlat', exact: true }).dispatchEvent('click');
+    await expect(panel.getByText('Kayıt açık', { exact: true })).toBeVisible();
+    await recorded.waitForFunction(() => Boolean((window as Window & { __qaCopilotCaptureActive?: unknown }).__qaCopilotCaptureActive));
+    await recorded.getByRole('button', { name: 'Ödemeyi tamamla' }).click();
+    await expect.poll(async () => (await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_SESSION_STATE' }))).errorsCount)
+      .toBeGreaterThan(0);
+    await panel.bringToFront();
+    await panel.getByRole('button', { name: 'Kaydı durdur' }).click();
+    await expect(panel.getByRole('button', { name: /Bulgu Kaydı/ }).first()).toBeVisible();
+
+    const settings = panel.getByRole('button', { name: 'Ayarlar', exact: true });
+    await settings.click();
+    await panel.getByRole('button', { name: "Jira'yı bağla" }).click();
+    await panel.getByLabel('Jira adresi').fill(jiraOrigin);
+    await panel.getByLabel('Kişisel Erişim Anahtarı (PAT)', { exact: true }).fill('xray-test-session');
+    await panel.getByRole('button', { name: 'Bağlantıyı test et' }).click();
+    await expect(panel.getByText(/Oturumda aktif/)).toBeVisible();
+    await settings.click();
+
+    await panel.getByRole('tab', { name: 'Koşum kanıtı' }).click();
+    const form = panel.getByRole('tabpanel', { name: 'Koşum kanıtı' });
+    const group = form.getByRole('group', { name: 'Bulgu paketinden' });
+    const zip = group.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' });
+    const txt = group.getByRole('checkbox', { name: 'Okunur özet (.txt)' });
+    await form.getByLabel('Koşum kaydı').fill('QA-120');
+    await form.getByLabel('Test kaydı').fill('QA-125');
+    await expect(zip).not.toBeChecked();
+    await expect(txt).not.toBeChecked();
+    const save = form.getByRole('button', { name: 'Koşuma kaydet' });
+    await expect(save).toBeDisabled();
+    await zip.check();
+    await txt.check();
+    await expect(save).toBeEnabled();
+    await expect(form.locator('.qc-btn-primary')).toHaveAccessibleName('Koşuma kaydet');
+    await expect(panel.locator('.qc-toast')).toHaveCount(0);
+    await measureExecutionLayout(panel, async (width, theme) => {
+      const left = (await zip.boundingBox())!;
+      const right = (await txt.boundingBox())!;
+      expect([left.x, left.height, left.width]).toEqual([right.x, right.height, right.width]);
+      await panel.screenshot({ path: testInfo.outputPath(`kosum-kaniti-${width}-${theme}.png`), animations: 'disabled' });
+    });
+
+    await save.click();
+    await expect(form.getByRole('status')).toContainText('bulgu paketi ve okunur özet kayıtlı');
+    expect(uploads).toHaveLength(1);
+    const entries = uploads[0]!.evidences.add;
+    expect(entries).toHaveLength(2);
+    const archive = entries.find((entry) => entry.contentType === 'application/zip')!;
+    const summary = entries.find((entry) => entry.contentType === 'text/plain')!;
+    expect(archive.filename).toMatch(/^qa-copilot-paket .*\.zip$/);
+    expect(archive.data.startsWith('UEsDB')).toBe(true);
+    expect(summary.filename).toMatch(/^qa-copilot-ozet .*\.txt$/);
+    const requireJiraKit = createRequire(new URL('../../../packages/jira-kit/package.json', import.meta.url));
+    const { unzipSync } = requireJiraKit('fflate') as { unzipSync(bytes: Uint8Array): Record<string, Uint8Array> };
+    const contents = unzipSync(Buffer.from(archive.data, 'base64'));
+    const json = Buffer.from(contents['evidence-bundle-redacted.json']!).toString();
+    expect(json).toContain('api/checkout');
+    expect(json).toContain('[REDACTED:EMAIL_');
+    const readable = Buffer.from(summary.data, 'base64').toString();
+    expect(readable).toContain('Ödemeyi tamamla');
+    expect(readable).toContain('500');
+    for (const entry of [readable, ...Object.values(contents).map((bytes) => Buffer.from(bytes).toString())]) {
+      expect(entry).not.toContain(email);
+      expect(entry).not.toContain(encodeURIComponent(email));
+    }
+  } finally {
+    await context?.close();
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 });
 

@@ -29,9 +29,9 @@ v0.4.4'ten sonra arayüze giren tek yenilik bu ekran. Bu belge, ekranı `qa-copi
 | Xray Cloud | **Desteklenmez** (farklı API). Jira Cloud seçiliyken sekmeler görünmez. | `AppShell.tsx`, `jira-client.ts` |
 | Kimlik biçimi | Jira anahtarı (`QA-120`) ya da sayısal kimlik; sayısal kimlik `/issue/{id}` ile anahtara çevrilir. Yanıttaki anahtarlar girilenle eşleşmezse yazılmaz. | `execution-evidence.ts` |
 | Sonuç adları | Varsayılan Xray durumları `PASS` / `FAIL`. Ekip durumları yeniden adlandırdıysa Xray isteği reddeder ve hata gösterilir. | Canlı doğrulanmadı |
-| Tekrar yükleme | Dosya adı görüntü kimliğini taşır (`qa-copilot-evidence YYYY-MM-DD (n) <kimlik>.png`); yeniden denemede Jira'daki adlardan tanınır. Eklenti ya da ağ geçidi yeniden başlasa da çalışır. | `execution-evidence.test.ts` |
-| Ek boyutu | Bir gönderim en fazla 8 görüntü ve 20 MB (base64). Jira'nın ek boyutu sınırı (yönetici ayarı) daha düşükse Jira reddeder. | Canlı doğrulanmadı |
-| Ağ geçidi | `POST /api/v1/jira/execution-evidence`; yalnızca `data-center`, izinli Jira kökeni, 25 MB gövde sınırı, denetim kaydında PAT ve görsel yok. | `apps/gateway/src/app.ts` |
+| Tekrar yükleme | Xray, yeniden denemede mevcut dosya adlarındaki UUID ile eşleştirilir. Görüntü, paket ve özet için sıra numaraları ayrı tutulur. Paket ve özet kimlikleri maskelenmiş içerikten türetilir. | `execution-evidence.test.ts` |
+| Ek boyutu | Bir gönderimde en çok 8 görüntü ve 2 paket dosyası olabilir. Toplam base64 yükü en çok 20 MB, TXT içeriği en çok 256 KB olabilir. Jira yöneticisinin belirlediği ek sınırı ayrıca geçerlidir. | Canlı doğrulanmadı |
+| Ağ geçidi | `POST /api/v1/jira/execution-evidence` yalnızca izinli Jira Data Center kökenlerini ve 25 MB’a kadar istek gövdelerini kabul eder. Denetim kaydına PAT veya kanıt içeriği yazılmaz. | `apps/gateway/src/app.ts` |
 
 ### 2.2 Tarayıcı ve eklenti
 
@@ -49,8 +49,8 @@ v0.4.4'ten sonra arayüze giren tek yenilik bu ekran. Bu belge, ekranı `qa-copi
 | Canlı kayıt | Koşum görüntüsü canlı kayda eklenmez; kayıt oturumunun ekran görüntüsü sayacı değişmez (e2e). |
 | Kısayol (`Alt+Shift+B`) | Her zaman bulgu akışına çeker, Koşum kanıtı sekmesi açıkken de. Koşum görüntüsü yalnızca **Ekran görüntüsü al** ile alınır. |
 | Yapıştırma | Koşum kanıtı açıkken yapıştırılan içerik bulgu kanıtı olarak alınmaz. |
-| AI, performans, maskeleme | Koşum kanıtı AI'a gitmez; metin maskelemesi yoktur (yalnızca görsel). Görselde hassas alan **Gizle** ile kapatılır; görüntü üst verisi gönderimden önce temizlenir. |
-| Kalıcılık | Koşum taslağı (kimlikler, görüntüler) yalnızca panel açıkken tutulur; panel kapanınca kaybolur. Bulgu akışındaki taslak gibi saklanmaz. |
+| AI, performans, maskeleme | Koşuma eklenen ZIP ve TXT, Jira aktarımıyla aynı maskelenmiş bulgu paketi ve taslaktan oluşturulur. Seçilen performans kanıtı ZIP’te yer alır. ZIP hazırlanırken ve TXT gönderilirken son maskeleme uygulanır. Koşuma kaydetme AI çağrısı yapmaz. Görseldeki hassas alanlar **Gizle** ile kapatılır ve görüntü üst verisi gönderimden önce temizlenir. |
+| Kalıcılık | Koşum kimlikleri, görüntüleri ve paket dosyası seçimleri panel açıkken tutulur. |
 
 ## 3. Sürümden önce canlı doğrulanacaklar
 
@@ -60,6 +60,7 @@ Testler sahte Jira/Xray yanıtlarıyla çalışır. Sürüm notunda "canlı doğ
 2. **Geçti** / **Başarısız** sonucu Xray'de doğru durumu gösterir; **Mevcut sonucu koru** durumu değiştirmez.
 3. Görüntü Xray **Execution Evidence** bölümünde beklenen adla görünür; aynı gönderim yeniden denenince ikinci kopya oluşmaz.
 4. Büyük (≥ 5 MB) bir görüntü Jira'nın ek sınırına takılırsa anlaşılır bir hata çıkar.
+5. ZIP ve TXT kanıtı Xray’de beklenen ad ve içerik türleriyle görünür. ZIP indirilip açılır, TXT Xray içinde indirmeden okunur ve aynı içerik yeniden gönderildiğinde iki ek de yinelenmez.
 
 ## 4. Sürüm notuna girecekler
 

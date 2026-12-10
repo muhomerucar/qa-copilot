@@ -25,6 +25,14 @@ const SYNTH_BAD_JWT = [
 const SYNTH_BAD_BEARER = ['Bearer ', 'tok_eval_badllm_', '5566778899aabbcc'].join('');
 const SYNTH_BAD_GH = ['ghp_', 'badLlmEvalToken0123456789abcdef'].join('');
 
+const xrayOrderNumber = '10000000147';
+const xrayPii = ['paket@example.test', '10000000146'];
+export const XRAY_SUMMARY_FIXTURE = {
+  text: `Ödeme hatası. Testçi ${xrayPii[0]}, kimlik ${xrayPii[1]}, sipariş ${xrayOrderNumber}.`,
+  forbiddenRawStrings: xrayPii,
+  orderNumber: xrayOrderNumber,
+};
+
 function makeBaseBundle(id: string, overrides: Partial<EvidenceBundle> = {}): EvidenceBundle {
   return {
     id,

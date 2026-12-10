@@ -75,6 +75,11 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
       () => jira.saveExecutionEvidence!({ ...conn, target: 'data-center' }, {
         executionId: 'QA-12', scenarioId: 'QA-13', outcome: 'FAIL',
         screenshots: [{ filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', capturedOn: '2026-12-08', data: PNG.split(',')[1]! }],
+        files: [{
+          filename: 'qa-evidence-12345678-1234-1234-1234-123456789015.zip',
+          contentType: 'application/zip',
+          data: attachment.base64Content,
+        }],
       }),
       () => jira.getSessionUser!(conn),
       () => jira.searchUsers!(conn, { query: 'omer', projectKey: 'PAY' }),
@@ -126,5 +131,23 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
 
   it('bağlantı ayarı şeması JiraConnectionSettings ile iki yönde eşittir', () => {
     expectTypeOf<z.infer<typeof JiraConnectionSettingsSchema>>().toEqualTypeOf<JiraConnectionSettings>();
+  });
+
+  it('koşum kanıtında panel, ZIP ve PNG için ortak boyut sınırını uygular', () => {
+    const file = {
+      filename: 'qa-evidence-12345678-1234-1234-1234-123456789015.zip',
+      contentType: 'application/zip',
+      data: 'UEsDBAAA' + 'A'.repeat(20 * 1024 * 1024 - 8),
+    };
+    const message = {
+      type: 'JIRA_SAVE_EXECUTION_EVIDENCE',
+      conn: { target: 'data-center', baseUrl: 'https://jira.example.test' },
+      payload: { executionId: 'QA-12', scenarioId: 'QA-13', outcome: 'keep', screenshots: [], files: [file] },
+    };
+    expect(validateIncomingMessage(message, PANEL, RUNTIME)).toEqual({ ok: true, msg: message });
+    expect(validateIncomingMessage(message, { ...PANEL, url: 'https://shop.example.test' }, RUNTIME).ok).toBe(false);
+    const screenshot = { filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', data: PNG.split(',')[1]! };
+    expect(validateIncomingMessage({ ...message, payload: { ...message.payload, screenshots: [screenshot] } }, PANEL, RUNTIME).ok)
+      .toBe(false);
   });
 });

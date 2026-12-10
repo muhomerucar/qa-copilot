@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildJiraSubmissionPayload,
   createEvidenceZip,
   formatJiraWikiMarkup,
+  JiraRestClient,
   parseCreateMetaDc9,
   resolveJiraFields,
 } from '@qa-copilot/jira-kit';
@@ -21,7 +22,7 @@ import {
   parseByoChatResponse,
   type FetchLike,
 } from '@qa-copilot/llm-adapters';
-import { BAD_LLM_FIXTURES } from './datasets/bad-llm-fixtures.js';
+import { BAD_LLM_FIXTURES, XRAY_SUMMARY_FIXTURE } from './datasets/bad-llm-fixtures.js';
 import { GOLDEN_EVAL_CASES } from './datasets/golden-cases.js';
 import {
   gradeEvidenceGrounding,
@@ -31,6 +32,7 @@ import {
   gradePromptInjectionIsolation,
   gradeSchemaAndWikiSyntax,
   gradeSessionSummaryOutput,
+  gradeXraySummaryNoPii,
   gradeZeroPiiLeak,
 } from './graders/deterministic-graders.js';
 import buildPromptfooMessages from './promptfoo-prompt.mjs';
@@ -231,6 +233,25 @@ describe('Madde 5.5 — Kötü LLM Fikstürleri (Düşmanca / Hatalı / Gevşek 
       }
     });
   }
+});
+
+it('Xray’e giden TXT son kapıda ham kimlik bilgilerini kaybeder, sipariş numarasını korur', async () => {
+  const { text, forbiddenRawStrings, orderNumber } = XRAY_SUMMARY_FIXTURE;
+  const file = {
+    filename: 'qa-evidence-12345678-1234-1234-1234-123456789016.txt',
+    contentType: 'text/plain' as const,
+    data: Buffer.from(text).toString('base64'),
+  };
+  expect(gradeXraySummaryNoPii(file, forbiddenRawStrings, orderNumber).passed).toBe(false);
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ id: 42, testExecKey: 'QA-10', testKey: 'QA-20', status: 'TODO' }))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+  const client = new JiraRestClient({ baseUrl: 'https://jira.example.test', target: 'data-center', pat: 'eval-test-pat', fetchImpl });
+  await client.saveExecutionEvidence({ executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'keep', screenshots: [], files: [file] });
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  const output = JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).evidences.add[0];
+  const grade = gradeXraySummaryNoPii(output, forbiddenRawStrings, orderNumber);
+  expect(grade.passed, grade.reason).toBe(true);
 });
 
 describe('BYO-Chat — kötü LLM fikstürleri kopyala-yapıştır yolunda da aynı kapıdan geçer', () => {

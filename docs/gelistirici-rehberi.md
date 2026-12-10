@@ -169,7 +169,7 @@ Bunlar kod ve CI düzeyinde test edildi; aşağıdakiler **canlı ortamda henüz
 * Gerçek Chrome'da dış web sitelerinde sayfa yüklenirken enjeksiyon zamanlaması, isteğe bağlı izin penceresi, arka plan `tabs.get.active` davranışı ve `⌥⇧B` / `Alt+Shift+B` ile panel açma (headless e2e bunları eklenti sayfalarıyla doğrular).
 * Görsel içi piksel metni için otomatik OCR yoktur; ekran görüntüsü varsayılan olarak gönderilmez, gönderilmek istendiğinde koruma kullanıcının rızasına ve `BlurModal` *Gizle* aracına dayanır.
 * `pnpm eval` gerçek bir modelin davranışını (PII geri yazma, injection'a uyma) ölçmez.
-* Xray koşum kanıtı (eklentide **Koşum kanıtı** sekmesi) yalnızca sahte Jira/Xray yanıtlarıyla test edildi; gerçek bir Xray Data Center sunucusunda henüz denenmedi. Xray Cloud desteklenmez. Canlı doğrulama listesi: [16-xray-kosum-kaniti-tasarim-ve-uyumluluk.md](16-xray-kosum-kaniti-tasarim-ve-uyumluluk.md) §3.
+* Xray koşum kanıtı (eklentide **Koşum kanıtı** sekmesi) sahte Jira/Xray yanıtlarıyla test edildi. ZIP ve TXT eklerinin yüklenmesi ve açılması gerçek Xray Data Center’da henüz doğrulanmadı. Xray Cloud desteklenmez. Canlı doğrulama için [uyumluluk belgesinin §3 bölümüne](16-xray-kosum-kaniti-tasarim-ve-uyumluluk.md#3-sürümden-önce-canlı-doğrulanacaklar) bakın.
 * Performans kanıtı yalnızca yerel test sayfasında (gerçek eklenti, headless Chromium) ölçüldü; gerçek sitelerde ve yavaş ağlarda değerleri henüz insan gözüyle karşılaştırılmadı. Adım beklemesi tahmindir; kayıt durdurulmadan önceki son ~1 sn'lik ölçüm düşebilir ([15-performans-kaniti.md](15-performans-kaniti.md) §8).
 * Gateway kimlik doğrulaması yoktur; DNS rebinding korunmaz.
 

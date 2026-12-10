@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { JiraTarget } from '@qa-copilot/core';
+import { redactText } from '@qa-copilot/redaction';
 import {
   JiraIssueTypeNotFoundError,
   LegacyCreateMetaSchema,
@@ -31,12 +32,15 @@ import { normalizeJiraBaseUrl, resolveJiraRestUrl } from './jira-url.js';
 import {
   ExecutionEvidenceError,
   ExecutionEvidenceInputSchema,
+  MAX_EXECUTION_EVIDENCE_BASE64_CHARS,
+  MAX_EXECUTION_EVIDENCE_TEXT_BYTES,
+  decodeExecutionEvidenceText,
   nameNewExecutionEvidence,
   writeExecutionEvidenceInOrder,
   type ExecutionEvidenceInput,
   type ExecutionEvidenceResult,
 } from './execution-evidence.js';
-import { stripImageMetadataFromDataUrl } from './image-metadata.js';
+import { bytesToBase64, stripImageMetadataFromDataUrl } from './image-metadata.js';
 import { JiraHttpError } from './jira-errors.js';
 
 export { JiraIssueTypeNotFoundError, JiraHttpError };
@@ -316,7 +320,7 @@ export class JiraRestClient {
       throw new ExecutionEvidenceError('Koşuma kanıt eklemek için Jira Data Center bağlantısı seç.');
     }
     const parsed = ExecutionEvidenceInputSchema.safeParse(input);
-    if (!parsed.success) throw new ExecutionEvidenceError('Koşum kimliklerini ve ekran görüntülerini kontrol et.');
+    if (!parsed.success) throw new ExecutionEvidenceError('Koşum kimliklerini ve kanıtları kontrol et.');
     const { executionId, scenarioId } = parsed.data;
     const [executionKey, scenarioKey] = await Promise.all([
       this.executionIssueKey(executionId), this.executionIssueKey(scenarioId),
@@ -328,7 +332,7 @@ export class JiraRestClient {
   private async updateExecutionRun(
     executionKey: string,
     scenarioKey: string,
-    { outcome, screenshots }: ExecutionEvidenceInput,
+    { outcome, screenshots, files }: z.output<typeof ExecutionEvidenceInputSchema>,
   ): Promise<ExecutionEvidenceResult> {
     const endpoint = `${this.baseUrl}/rest/raven/1.0/api/testrun`;
     const query = new URLSearchParams({ testExecIssueKey: executionKey, testIssueKey: scenarioKey });
@@ -346,11 +350,23 @@ export class JiraRestClient {
     }
 
     const existingNames = run.data.evidences?.map(({ fileName }) => fileName) ?? [];
-    const add = nameNewExecutionEvidence(screenshots, existingNames).map(({ filename, data }) => ({
-      filename,
-      contentType: 'image/png',
-      data: stripImageMetadataFromDataUrl(`data:image/png;base64,${data}`).slice('data:image/png;base64,'.length),
-    }));
+    const add = nameNewExecutionEvidence([...screenshots, ...files], existingNames).map(({ filename, data, contentType }) => {
+      if (contentType === 'application/zip') return { filename, contentType, data };
+      if (contentType === 'text/plain') {
+        const text = decodeExecutionEvidenceText(data);
+        if (text === null) throw new ExecutionEvidenceError('Özet okunamadı. Paketi kontrol et.');
+        const bytes = new TextEncoder().encode(redactText(text).sanitized);
+        if (bytes.length > MAX_EXECUTION_EVIDENCE_TEXT_BYTES) {
+          throw new ExecutionEvidenceError('Özet çok büyük. Uzun metinleri kısaltıp tekrar dene.');
+        }
+        return { filename, contentType, data: bytesToBase64(bytes) };
+      }
+      const prefix = 'data:image/png;base64,';
+      return { filename, contentType: 'image/png', data: stripImageMetadataFromDataUrl(`${prefix}${data}`).slice(prefix.length) };
+    });
+    if (add.reduce((total, file) => total + file.data.length, 0) > MAX_EXECUTION_EVIDENCE_BASE64_CHARS) {
+      throw new ExecutionEvidenceError('Kanıtlar çok büyük. Birkaç öğeyi çıkarıp tekrar dene.');
+    }
     const shouldSetStatus = outcome !== 'keep' && outcome !== run.data.status;
     if (add.length || shouldSetStatus) {
       const saved = await this.fetchImpl(`${endpoint}/${run.data.id}`, {

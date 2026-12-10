@@ -172,7 +172,7 @@ export const PANEL_MESSAGE_REJECTION: Partial<Record<PanelMessageType, string>> 
   LLM_HAS_KEY: 'Geçersiz AI bağlantı hedefi.',
   LLM_TEST_API_KEY: 'Geçersiz bağlantı testi isteği.',
   JIRA_TEST_CONNECTION: 'Geçersiz Jira bağlantı ayarı.',
-  JIRA_SAVE_EXECUTION_EVIDENCE: 'Koşum kimliklerini ve ekran görüntülerini kontrol et.',
+  JIRA_SAVE_EXECUTION_EVIDENCE: 'Koşum kimliklerini ve kanıtları kontrol et.',
   JIRA_LIST_PROJECTS: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_LIST_ISSUE_TYPES: 'Geçersiz Jira proje isteği.',
   JIRA_FETCH_CREATEMETA: 'Geçersiz Jira alan isteği.',

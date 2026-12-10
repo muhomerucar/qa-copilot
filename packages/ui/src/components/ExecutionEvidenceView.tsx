@@ -1,14 +1,16 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { Camera } from 'lucide-react';
 import { MAX_BUNDLE_SCREENSHOTS, type EvidenceFile } from '@qa-copilot/core';
-import { ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionOutcomeSchema, type ExecutionOutcome } from '@qa-copilot/jira-kit';
+import { ExecutionEvidenceError, ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionOutcomeSchema, type ExecutionOutcome } from '@qa-copilot/jira-kit';
 import { screenshotIssueMessage } from '../capture-hints.js';
+import { createExecutionPackageFiles, estimateExecutionZipKb, type ExecutionFindingPackage, type ExecutionPackageFileKind } from '../execution-package.js';
 import type { HostBridge, JiraConnectionSettings, UiPreferences } from '../host-bridge.js';
 import { EvidenceCard } from './EvidenceCard.js';
 import { ScreenshotEditorModal } from './ScreenshotEditorModal.js';
 
 const PNG_PREFIX = 'data:image/png;base64,';
 const evidenceDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
+const formatNumber = new Intl.NumberFormat('tr-TR');
 
 type ExecutionScreenshot = EvidenceFile & { capturedOn: string; unconfirmedRuns?: string[] };
 
@@ -16,6 +18,7 @@ interface ExecutionEvidenceViewProps {
   bridge: HostBridge;
   prefs: UiPreferences;
   notify: (message: string) => void;
+  findingPackage: ExecutionFindingPackage | null;
   /** Sekme görünür mü: Ayarlar'dan dönünce bağlantı yeniden kontrol edilir. */
   active?: boolean;
   onOpenSettings?: () => void;
@@ -24,12 +27,13 @@ interface ExecutionEvidenceViewProps {
 /** Arayüzdeki Türkçe sonuç adı; Xray'e PASS/FAIL olarak gider. */
 const OUTCOME_LABELS: Record<Exclude<ExecutionOutcome, 'keep'>, string> = { PASS: 'Geçti', FAIL: 'Başarısız' };
 
-export function ExecutionEvidenceView({ bridge, prefs, notify, active = true, onOpenSettings }: ExecutionEvidenceViewProps) {
+export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, active = true, onOpenSettings }: ExecutionEvidenceViewProps) {
   const fieldsId = useId();
   const [executionId, setExecutionId] = useState('');
   const [scenarioId, setScenarioId] = useState('');
   const [outcome, setOutcome] = useState<ExecutionOutcome>('keep');
   const [screenshots, setScreenshots] = useState<ExecutionScreenshot[]>([]);
+  const [fileSelection, setFileSelection] = useState<{ bundleId: string; zip: boolean; txt: boolean } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'capture' | 'save' | null>(null);
   const [permissionNeeded, setPermissionNeeded] = useState(false);
@@ -38,6 +42,11 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, active = true, on
   const [runsToCheck, setRunsToCheck] = useState<string[]>([]);
   const editing = screenshots.find((shot) => shot.id === editingId);
   const hasScreenshots = screenshots.length > 0;
+  const selection = fileSelection?.bundleId === findingPackage?.sanitized.id ? fileSelection : null;
+  const includeZip = selection?.zip ?? false;
+  const includeTxt = selection?.txt ?? false;
+  const hasSaveTarget = hasScreenshots || findingPackage !== null;
+  const zipSizeKb = useMemo(() => active && findingPackage ? estimateExecutionZipKb(findingPackage) : 0, [active, findingPackage]);
   const validExecution = ExecutionIssueIdSchema.safeParse(executionId).success;
   const validScenario = ExecutionIssueIdSchema.safeParse(scenarioId).success;
   const connectionReady = prefs.jiraTarget === 'data-center' && Boolean(prefs.jiraBaseUrl.trim());
@@ -55,8 +64,14 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, active = true, on
     Promise.resolve(bridge.jira.hasSessionPat(conn)).then((found) => { if (alive) setHasPat(found); }).catch(() => undefined);
     return () => { alive = false; };
   }, [active, bridge.jira, conn, connectionReady]);
-  const canSave = connectionReady && hasPat !== false && validExecution && validScenario && hasScreenshots;
+  const canSave = connectionReady && hasPat !== false && validExecution && validScenario
+    && (hasScreenshots || includeZip || includeTxt);
   const needsPermission = permissionNeeded && Boolean(bridge.requestSitePermission);
+
+  function selectFile(kind: ExecutionPackageFileKind, checked: boolean) {
+    if (!findingPackage) return;
+    setFileSelection({ bundleId: findingPackage.sanitized.id, zip: includeZip, txt: includeTxt, [kind]: checked });
+  }
 
   async function capture() {
     if (busy || !bridge.captureExecutionScreenshot || screenshots.length >= MAX_BUNDLE_SCREENSHOTS) return;
@@ -88,37 +103,54 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, active = true, on
     event.preventDefault();
     const jira = bridge.jira;
     if (busy || !canSave || !jira?.saveExecutionEvidence) return;
-    const payload = ExecutionEvidenceInputSchema.safeParse({
-      executionId,
-      scenarioId,
-      outcome,
-      screenshots: screenshots.map((shot) => ({
-        filename: shot.name, capturedOn: shot.capturedOn, data: shot.dataUrl?.slice(PNG_PREFIX.length),
-      })),
-    });
-    if (!payload.success) {
-      setError('Görüntüler gönderilemedi. Birkaç görüntüyü kaldırıp tekrar dene.');
-      return;
-    }
     setBusy('save');
     setError('');
     setSuccess('');
+    let attemptedRun: string | undefined;
     try {
-      const result = await jira.saveExecutionEvidence(conn, payload.data);
+      const kinds: ExecutionPackageFileKind[] = [];
+      if (includeZip) kinds.push('zip');
+      if (includeTxt) kinds.push('txt');
+      const files = findingPackage ? await createExecutionPackageFiles(findingPackage, kinds, evidenceDate.format(new Date())) : [];
+      const payload = ExecutionEvidenceInputSchema.safeParse({
+        executionId,
+        scenarioId,
+        outcome,
+        screenshots: screenshots.map((shot) => ({
+          filename: shot.name, capturedOn: shot.capturedOn, data: shot.dataUrl?.slice(PNG_PREFIX.length),
+        })),
+        files,
+      });
+      if (!payload.success) {
+        setError(files.length ? 'Kanıtlar çok büyük. Birkaç öğeyi çıkarıp tekrar dene.'
+          : 'Görüntüler gönderilemedi. Birkaç görüntüyü kaldırıp tekrar dene.');
+        return;
+      }
+      const { files: checkedFiles, ...evidence } = payload.data;
+      attemptedRun = `${evidence.executionId} / ${evidence.scenarioId}`;
+      const result = await jira.saveExecutionEvidence(conn, { ...evidence, ...(checkedFiles.length ? { files: checkedFiles } : {}) });
       const status = result.outcome === 'keep' ? '' : ` Sonuç “${OUTCOME_LABELS[result.outcome]}” olarak kaydedildi.`;
-      const screenshotCount = payload.data.screenshots.length;
-      setSuccess(`${result.executionKey} / ${result.scenarioKey} koşumunda ${screenshotCount} görüntü kayıtlı.${status}`);
+      const recordedItems = [];
+      if (evidence.screenshots.length) recordedItems.push(`${evidence.screenshots.length} görüntü`);
+      if (includeZip) recordedItems.push('bulgu paketi');
+      if (includeTxt) recordedItems.push('okunur özet');
+      const recorded = recordedItems.length > 1 ? `${recordedItems.slice(0, -1).join(', ')} ve ${recordedItems.at(-1)}` : recordedItems[0];
+      setSuccess(`${result.executionKey} / ${result.scenarioKey} koşumunda ${recorded} kayıtlı.${status}`);
       setScreenshots([]);
+      setFileSelection(null);
       setOutcome('keep');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Koşum kaydedilemedi. Tekrar dene.');
-      // Bağlantı koptuğunda istek Jira'da tamamlanmış olabilir.
-      const { executionId: attemptedExecutionId, scenarioId: attemptedScenarioId } = payload.data;
-      const run = `${attemptedExecutionId} / ${attemptedScenarioId}`;
-      const attempted = new Set(payload.data.screenshots.map(({ filename }) => filename));
-      setScreenshots((current) => current.map((shot) => attempted.has(shot.name)
-        ? { ...shot, unconfirmedRuns: [...new Set([...(shot.unconfirmedRuns ?? []), run])] }
-        : shot));
+      if (attemptedRun === undefined) {
+        setError(err instanceof ExecutionEvidenceError ? err.message : 'Kanıt hazırlanamadı. Paketi kontrol et.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Koşum kaydedilemedi. Tekrar dene.');
+        // Bağlantı koptuğunda istek Jira'da tamamlanmış olabilir.
+        const run = attemptedRun;
+        const attempted = new Set(screenshots.map(({ name }) => name));
+        setScreenshots((current) => current.map((shot) => attempted.has(shot.name)
+          ? { ...shot, unconfirmedRuns: [...new Set([...(shot.unconfirmedRuns ?? []), run])] }
+          : shot));
+      }
     } finally {
       setBusy(null);
     }
@@ -173,6 +205,32 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, active = true, on
           onRemoveScreenshot={busy ? undefined : (id) => setScreenshots((current) => current.filter((shot) => shot.id !== id))}
         />
       )}
+      {findingPackage && (
+        <fieldset className="qc-fieldset" disabled={busy !== null} aria-describedby={`${fieldsId}-redactions`}>
+          <legend className="qc-label qc-fw-600">Bulgu paketinden</legend>
+          <p className="qc-row-meta qc-m-0" id={`${fieldsId}-redactions`}>
+            {formatNumber.format(findingPackage.report.totalRedactions)} hassas veri maskelendi
+          </p>
+          <label className="qc-request-option">
+            <input
+              type="checkbox" className="qc-checkbox" checked={includeZip}
+              onChange={(event) => selectFile('zip', event.target.checked)}
+              aria-labelledby={`${fieldsId}-zip-label`} aria-describedby={`${fieldsId}-zip-size`}
+            />
+            <span className="qc-minw-0">
+              <span id={`${fieldsId}-zip-label`}>Maskelenmiş bulgu paketi (.zip)</span>
+              <span className="qc-row-meta" id={`${fieldsId}-zip-size`}>Yaklaşık {formatNumber.format(zipSizeKb)} KB</span>
+            </span>
+          </label>
+          <label className="qc-request-option">
+            <input
+              type="checkbox" className="qc-checkbox" checked={includeTxt}
+              onChange={(event) => selectFile('txt', event.target.checked)}
+            />
+            <span>Okunur özet (.txt)</span>
+          </label>
+        </fieldset>
+      )}
       {!connectionReady && <p className="qc-row-meta qc-m-0">Ayarlar bölümünde Jira Data Center bağlantısını kur.</p>}
       {connectionReady && hasPat === false && (
         <p className="qc-row-meta qc-m-0">
@@ -190,12 +248,12 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, active = true, on
       )}
       <div className="qc-wrap-row">
         <button
-          type="button" className={`qc-btn${hasScreenshots ? '' : ' qc-btn-primary'}`}
+          type="button" className={`qc-btn${hasSaveTarget ? '' : ' qc-btn-primary'}`}
           onClick={() => void capture()} disabled={busy !== null || screenshots.length >= MAX_BUNDLE_SCREENSHOTS}
         >
           <Camera size={16} aria-hidden="true" /> {needsPermission ? 'Site izni ver' : 'Ekran görüntüsü al'}
         </button>
-        {hasScreenshots && (
+        {hasSaveTarget && (
           <button type="submit" className="qc-btn qc-btn-primary" disabled={!canSave || busy !== null}>
             Koşuma kaydet
           </button>

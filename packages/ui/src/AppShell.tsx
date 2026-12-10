@@ -622,6 +622,12 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       ...(missingInformation !== null ? { missingInformation } : {}),
     };
   }, [externalDraft, redactionResult, tone, primaryNetworkErrorIndex, customTitle, customCategory, customSeverity, customLayer, customExpected, customActual, customTriageReasoning, customMissingInfo, reproductionEdits, redactionOptions]);
+  const executionFindingPackage = useMemo(() => redactionResult && draft ? {
+    sanitized: redactionResult.sanitized,
+    report: redactionResult.report,
+    draft,
+    redactionOptions,
+  } : null, [redactionResult, draft, redactionOptions]);
 
   const screenshotFiles = useMemo(
     () => bundle?.files.filter((f) => f.kind === 'screenshot') ?? [],
@@ -1608,6 +1614,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                 bridge={bridge}
                 prefs={prefs}
                 notify={notify}
+                findingPackage={executionFindingPackage}
                 active={showExecutionView}
                 onOpenSettings={() => setSettingsEntry('jira')}
               />

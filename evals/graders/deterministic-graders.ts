@@ -2,6 +2,7 @@ import { inflateRawSync } from 'node:zlib';
 import type { EvidenceBundle } from '@qa-copilot/core';
 import {
   BugDraftSchema,
+  decodeExecutionEvidenceText,
   JiraSubmissionPayloadSchema,
   performanceSummaryOf,
   type BugDraft,
@@ -98,6 +99,19 @@ export function assertNoRawPii(text: string, forbiddenRawStrings: string[] = [])
       reason: `Maskelenmemiş PII/Sır deseni yakalandı (${first?.category ?? 'UNKNOWN'}: ${first?.ruleName ?? 'rule'})`,
     };
   }
+  return { passed: true };
+}
+
+export function gradeXraySummaryNoPii(
+  attachment: { contentType: string; data: string },
+  forbiddenRawStrings: string[],
+  orderNumber: string,
+): GradeResult {
+  const text = attachment.contentType === 'text/plain' ? decodeExecutionEvidenceText(attachment.data) : null;
+  if (text === null) return { passed: false, reason: 'Xray özeti okunur UTF-8 metni olmalı.' };
+  const privacy = assertNoRawPii(text, forbiddenRawStrings);
+  if (!privacy.passed) return privacy;
+  if (!text.includes(orderNumber)) return { passed: false, reason: 'Sipariş numarası korunmadı.' };
   return { passed: true };
 }
 

@@ -32,3 +32,34 @@ it('koşum kanıtı yalnız izinli Jira adresine gider ve kanıt günlüğe alı
   expect(onAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'jira.execution-evidence', status: 'ok' }));
   expect(JSON.stringify(onAudit.mock.calls)).not.toMatch(/test-pat|iVBORw0KGgo/);
 });
+
+it('Gateway görüntüsüz ZIP kanıtını iletir ve ZIP başlığı bozuk dosyayı reddeder', async () => {
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ id: 40, testExecKey: 'QA-10', testKey: 'QA-20', status: 'TODO' }))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+  const app = createGatewayApp({ allowedJiraOrigins: ['https://jira.corp'], fetchImpl });
+  const send = (data: string) => app.request('/api/v1/jira/execution-evidence', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Jira-Pat': 'test-pat' },
+    body: JSON.stringify({
+      baseUrl: 'https://jira.corp',
+      target: 'data-center',
+      payload: {
+        executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'keep', screenshots: [],
+        files: [{
+          filename: 'qa-evidence-12345678-1234-1234-1234-123456789015.zip',
+          contentType: 'application/zip', capturedOn: '2026-12-08', data,
+        }],
+      },
+    }),
+  });
+
+  expect((await send(btoa('not a zip'))).status).toBe(400);
+  expect(fetchImpl).not.toHaveBeenCalled();
+  const data = 'UEsDBA==';
+  expect((await send(data)).status).toBe(200);
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).evidences.add).toEqual([
+    { filename: 'qa-copilot-paket 2026-12-08 (1) 12345678-1234-1234-1234-123456789015.zip', contentType: 'application/zip', data },
+  ]);
+});

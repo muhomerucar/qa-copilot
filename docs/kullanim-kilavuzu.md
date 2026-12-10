@@ -156,10 +156,11 @@ Jira kullanıyorsan:
 Bu akışı eklentide **Jira Data Center** bağlantısıyla kullanabilirsin. Önce yukarıdaki bağlantı adımlarını Jira adresin ve kişisel erişim anahtarınla (PAT) tamamlamalısın. **Bulgu kaydı / Koşum kanıtı** sekmeleri yalnızca Data Center adresi girildiğinde görünür.
 
 1. Yan panelde **Koşum kanıtı** sekmesini aç. **Koşum kaydı** alanına Xray'deki Test Execution kaydının Jira anahtarını, **Test kaydı** alanına ise o koşumdaki Test kaydının Jira anahtarını gir. İki alan da sayısal Jira kimliğini kabul eder.
-2. Test ettiğin sekme açıkken **Ekran görüntüsü al** düğmesine bas. Panel erişim isterse **Site izni ver** seçeneğini kullan. Bir gönderimde en fazla sekiz görüntü ekleyebilirsin.
+2. Görüntü ekleyeceksen test ettiğin sekme açıkken **Ekran görüntüsü al** düğmesine bas. Panel erişim isterse **Site izni ver** seçeneğini kullan. Bir gönderimde en fazla sekiz görüntü ekleyebilirsin.
 3. Göndermeden önce **Gizle veya vurgula** ile hassas alanları kapatabilir veya ilgili bölgeyi işaretleyebilirsin. Bir eki çıkarmak için **Görüntüyü kaldır** düğmesine bas.
-4. **Koşum sonucu** alanında **Geçti** (Xray'de PASS) veya **Başarısız** (FAIL) seç. Jira erişim anahtarın bağlı değilse ekran bunu söyler ve **Koşuma kaydet** devre dışı kalır. Yalnızca görsel eklemek için **Mevcut sonucu koru** seçeneğini kullan. **Koşuma kaydet** düğmesine bas.
-5. Xray’de ilgili koşumu aç ve **Execution Evidence** bölümünü kontrol et. Görüntüler `qa-copilot-evidence YYYY-MM-DD (n) <görüntü-kimliği>.png` biçiminde adlandırılır.
+4. Bulgu kaydı’nda hazırladığın bir paket varsa **Bulgu paketinden** grubunda **Maskelenmiş bulgu paketi (.zip)** ve **Okunur özet (.txt)** seçenekleri görünür. İki kutu başlangıçta boştur ve seçtiğin bir ya da iki dosyayı ekran görüntüsü eklemeden de kaydedebilirsin.
+5. **Koşum sonucu** alanında **Geçti** (Xray'de PASS) veya **Başarısız** (FAIL) seç. Jira erişim anahtarın bağlı değilse ekran bunu söyler ve **Koşuma kaydet** devre dışı kalır. Yalnızca kanıt eklemek için **Mevcut sonucu koru** seçeneğini kullan. **Koşuma kaydet** düğmesine bas.
+6. Xray’de ilgili koşumu aç ve **Execution Evidence** bölümünü kontrol et. Görüntüler `qa-copilot-evidence YYYY-MM-DD (n) <görüntü-kimliği>.png` biçiminde adlandırılır.
 
 ---
 

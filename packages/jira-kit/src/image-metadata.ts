@@ -102,7 +102,7 @@ export function stripImageMetadata(bytes: Uint8Array): Uint8Array {
   return bytes;
 }
 
-function base64ToBytes(base64: string): Uint8Array | null {
+export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> | null {
   if (typeof atob !== 'function') return null;
   try {
     const binary = atob(base64);
@@ -114,7 +114,7 @@ function base64ToBytes(base64: string): Uint8Array | null {
   }
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
