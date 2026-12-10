@@ -75,7 +75,10 @@ function setup(prefs: Partial<UiPreferences> = {}) {
 
 const step = (name: RegExp) => within(screen.getByRole('navigation', { name: 'Bulgu kaydı adımları' }))
   .getByRole('button', { name });
-const openJira = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: "Jira'ya aktar" }));
+async function openJira(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: "Jira'ya aktar" }));
+  await screen.findByRole('button', { name: 'Bulguya dön' });
+}
 
 describe('Bulgu kaydı ve Jira arasında çalışma kaldığı yerden sürer', () => {
   it('Jira başarı ekranından bulguya döner ve silmeden önce onay alır', async () => {

@@ -115,6 +115,12 @@ Bulgu kaydını Jira Data Center veya Jira Cloud'a doğrudan gönderebilirsin. *
 
 </details>
 
+### Xray test koşumuna kanıt ekle
+
+Eklentideki **Koşum kanıtı** sekmesinden Jira Data Center’daki mevcut bir Xray test koşumuna ekran görüntüsü ekleyebilir ve sonucunu güncelleyebilirsin.
+
+Bağlantı, görsel düzenleme ve kayıt adımları için [kullanım kılavuzuna bak](docs/kullanim-kilavuzu.md#xray-test-koşumuna-kanıt-ekleme).
+
 ## Eklentiyi kur
 
 Eklenti Chrome ve Edge'de yan panel olarak çalışır. Kurumsal bilgisayarlarda Geliştirici modu kapalı olabilir; Windows/macOS farkları ve geri bildirim için [pilot rehberine](docs/pilot-rehberi.md) bak.

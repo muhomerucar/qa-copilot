@@ -135,7 +135,11 @@ select:focus-visible,
 .qc-live-stats li,
 .qc-facts li,
 .qc-timeline-body,
-.qc-report-body {
+.qc-report-body,
+.qc-inspector-drawer,
+.qc-inspector-kv,
+.qc-inspector-block,
+.qc-step-trace {
   display: flex;
   flex-direction: column;
 }
@@ -151,7 +155,9 @@ select:focus-visible,
 .qc-evidence-head,
 .qc-report-tools,
 .qc-live-shots-head,
-.qc-img-audit-row {
+.qc-img-audit-row,
+.qc-row-center,
+.qc-tracked-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -303,15 +309,20 @@ select:focus-visible,
 }
 
 /* Sakin 3 Adım Çubuğu: bağlayıcı çizgi üzerinde noktalar (iz) */
-.qc-stepper {
+.qc-stepper,
+.qc-view-tabs {
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   padding: 0 var(--space-4);
 }
 
-.qc-stepper-inner {
+.qc-stepper-inner,
+.qc-view-tabs-inner {
   max-width: var(--container-max);
   margin: 0 auto;
+}
+
+.qc-stepper-inner {
   padding: 0;
   list-style: none;
   display: grid;
@@ -422,6 +433,24 @@ select:focus-visible,
   padding: var(--space-5) var(--space-4) 96px;
 }
 
+.qc-view-tabs-inner {
+  padding-block: var(--space-1);
+}
+
+.qc-execution-form {
+  max-width: 560px;
+}
+
+.qc-execution-ids {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.qc-execution-shot-actions {
+  padding: 0 var(--space-4) var(--space-2);
+}
+
 .qc-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -432,9 +461,9 @@ select:focus-visible,
 @media (min-width: 960px) {
   .qc-header,
   .qc-stepper,
+  .qc-view-tabs,
   .qc-footer {
-    padding-left: var(--space-6);
-    padding-right: var(--space-6);
+    padding-inline: var(--space-6);
   }
   .qc-main {
     max-width: calc(var(--container-max) + var(--space-6) * 2);
@@ -490,7 +519,9 @@ select:focus-visible,
   gap: var(--space-4);
 }
 
-.qc-onboarding-main {
+.qc-onboarding-main,
+.qc-live-panel,
+.qc-live-hero {
   gap: var(--space-4);
   min-width: 0;
 }
@@ -1067,7 +1098,7 @@ select:focus-visible,
   cursor: pointer;
 }
 
-.qc-seg button[aria-pressed='true'] {
+.qc-seg button:is([aria-pressed='true'], [aria-selected='true']) {
   color: var(--accent-strong);
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent-border);
@@ -1567,12 +1598,6 @@ select:focus-visible,
   color: var(--status-danger);
 }
 
-.qc-check-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .qc-check-chip {
   display: inline-flex;
   align-items: center;
@@ -1774,18 +1799,9 @@ select:focus-visible,
     scroll-behavior: auto !important;
   }
 
-  /* Sonsuz dönüş 0,01 ms'de titrer: durağan halka + metin bekleme durumunu yine anlatır */
-  .qc-spin {
-    animation: none !important;
-  }
-
-  /* Vurgu bilgi taşımaz (rozet ve bildirim taşır): kısaltılmış bir yanıp sönme yerine hiç oynamaz.
-     Temel kural dosyada sonra geldiği için !important (eşit özgüllükte sonraki kural kazanır) */
-  .is-ai-changed::after {
-    animation: none !important;
-  }
-
-  /* Gecikmeli davet, gecikme boyunca halkayı göstermesin: hiç oynamaz, işaret durağan kalır */
+  /* Bekleme ve vurgu işaretleri hareket azaltıldığında durağan kalır. */
+  .qc-spin,
+  .is-ai-changed::after,
   .qc-rec-mark::after {
     animation: none !important;
   }
@@ -1884,19 +1900,12 @@ select:focus-visible,
   white-space: nowrap;
 }
 
-.qc-live-panel {
-  gap: var(--space-4);
-  min-width: 0;
-}
-
 .qc-live-hero {
   padding: var(--space-5) var(--space-4) var(--space-4);
   border: 1px solid var(--accent-border);
   border-radius: var(--radius-lg);
   background: var(--hero-wash);
   box-shadow: var(--shadow-sm);
-  gap: var(--space-4);
-  min-width: 0;
 }
 
 .qc-live-hero-top {
@@ -2457,14 +2466,6 @@ select:focus-visible,
   font-weight: 600;
 }
 
-.qc-inspector-drawer,
-.qc-inspector-kv,
-.qc-inspector-block,
-.qc-step-trace {
-  display: flex;
-  flex-direction: column;
-}
-
 .qc-inspector-drawer {
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-subtle);
@@ -2582,10 +2583,13 @@ select:focus-visible,
 
 /* 320px Side Panel alt sınır dayanıklılığı (WCAG 1.4.10 Reflow — en sonda yer alır) */
 @media (max-width: 359px) {
-  .qc-header {
+  .qc-header,
+  .qc-stepper,
+  .qc-view-tabs {
     padding: 0 var(--space-3);
   }
-  .qc-header-inner {
+  .qc-header-inner,
+  .qc-footer-inner {
     gap: var(--space-2);
   }
   .qc-header-actions {
@@ -2607,21 +2611,14 @@ select:focus-visible,
     width: 28px;
     height: 28px;
   }
-  .qc-stepper {
-    padding: 0 var(--space-3);
-  }
   .qc-step-item {
     font-size: var(--fs-xs);
   }
   .qc-main {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
+    padding-inline: var(--space-3);
   }
   .qc-footer {
     padding: var(--space-2) var(--space-3);
-  }
-  .qc-footer-inner {
-    gap: var(--space-2);
   }
   .qc-footer-right {
     gap: var(--space-1);
@@ -2656,9 +2653,6 @@ select:focus-visible,
 /* Takip edilen servisler (Ayarlar): ekleme satırı (düğme giriş yüksekliğine uzar), adres listesi */
 .qc-row-center,
 .qc-tracked-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
@@ -2723,6 +2717,7 @@ select:focus-visible,
   gap: 14px;
 }
 
+.qc-check-group,
 .qc-wrap-row {
   display: flex;
   flex-wrap: wrap;

@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PROVIDER_PRESETS } from '@qa-copilot/llm-adapters';
@@ -126,7 +126,7 @@ describe('kuralın kendisi: cümle düzeni', () => {
 
 describe('arayüz metni taraması (tüm bileşenler)', () => {
   it('"..." yerine "…" kullanılır', () => {
-    const bad = files.flatMap((f) => visibleTexts(readFileSync(f, 'utf-8')).filter(asciiEllipsis).map((t) => `${f.split('/').pop()}: ${t}`));
+    const bad = files.flatMap((f) => visibleTexts(readFileSync(f, 'utf-8')).filter(asciiEllipsis).map((t) => `${basename(f)}: ${t}`));
     expect(bad).toEqual([]);
   });
 
@@ -134,15 +134,15 @@ describe('arayüz metni taraması (tüm bileşenler)', () => {
     const bad = files.flatMap((f) =>
       visibleTexts(readFileSync(f, 'utf-8'))
         .filter((t) => titleCaseWords(t).length > 0)
-        .map((t) => `${f.split('/').pop()}: ${t}`),
+        .map((t) => `${basename(f)}: ${t}`),
     );
     expect(bad).toEqual([]);
   });
 
   it('akış ekranlarında teknik/İngilizce terim yok (Ayarlar hariç)', () => {
     const bad = files
-      .filter((f) => !SETTINGS_ONLY.has(f.split('/').pop()!))
-      .flatMap((f) => visibleTexts(readFileSync(f, 'utf-8')).filter((t) => FLOW_BANNED.test(t)).map((t) => `${f.split('/').pop()}: ${t}`));
+      .filter((f) => !SETTINGS_ONLY.has(basename(f)))
+      .flatMap((f) => visibleTexts(readFileSync(f, 'utf-8')).filter((t) => FLOW_BANNED.test(t)).map((t) => `${basename(f)}: ${t}`));
     expect(bad).toEqual([]);
   });
 });

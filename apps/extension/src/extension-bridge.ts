@@ -21,6 +21,8 @@ import {
   toChromeOriginPattern,
 } from './capture-guard.js';
 import { STORAGE_REDACTION_RULES_KEY } from './bundle-store.js';
+import { ExecutionEvidenceResultSchema } from '@qa-copilot/jira-kit';
+import { z } from 'zod';
 import type {
   JiraAttachmentInput,
   JiraCreateMetaSnapshot,
@@ -68,6 +70,12 @@ const EMPTY_SNAPSHOT: LiveSessionSnapshot = {
   screenshotsCount: 0,
 };
 
+const CaptureScreenshotResultSchema = z.object({
+  file: EvidenceFileSchema.nullable(),
+  issue: z.enum(['background-tab', 'permission-required', 'restricted-page', 'capture-failed', 'tab-closed']).optional(),
+  limitReached: z.boolean().optional(),
+});
+
 function sendRuntimeMessage<T>(msg: ExtensionRequestMessage): Promise<T> {
   return new Promise((resolve, reject) => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
@@ -97,6 +105,16 @@ async function sendJiraRpc<T>(msg: ExtensionRequestMessage): Promise<T> {
     throw err;
   }
   return res.data;
+}
+
+async function requestScreenshot(msg: Extract<ExtensionRequestMessage, { type: 'CAPTURE_SCREENSHOT' | 'CAPTURE_EXECUTION_SCREENSHOT' }>): Promise<CaptureScreenshotResult> {
+  const failed: CaptureScreenshotResult = { file: null, issue: 'capture-failed' };
+  try {
+    const parsed = CaptureScreenshotResultSchema.safeParse(await sendRuntimeMessage<unknown>(msg));
+    return parsed.success ? parsed.data : failed;
+  } catch {
+    return failed;
+  }
 }
 
 function makeLlmRequestId(): string {
@@ -239,6 +257,14 @@ export function createExtensionHostBridge(): HostBridge {
         attachments,
         issueLinks,
       });
+    },
+
+    async saveExecutionEvidence(conn, payload) {
+      await ensureHostOriginPermission(conn.gatewayUrl?.trim() || conn.baseUrl);
+      const result = await sendJiraRpc<unknown>({ type: 'JIRA_SAVE_EXECUTION_EVIDENCE', conn, payload });
+      const parsed = ExecutionEvidenceResultSchema.safeParse(result);
+      if (!parsed.success) throw new Error('Koşumun kaydedildiği doğrulanamadı. Jira’da koşumu kontrol et.');
+      return parsed.data;
     },
 
     async searchUsers(conn, opts): Promise<JiraFieldSearchOption[]> {
@@ -547,37 +573,31 @@ export function createExtensionHostBridge(): HostBridge {
       }
     },
 
-    async requestSitePermission(): Promise<boolean> {
+    async requestSitePermission(options): Promise<boolean> {
       if (typeof chrome === 'undefined' || !chrome.permissions?.request) return false;
       try {
         // Kullanıcı hareketi düşmesin: izin penceresi hiçbir await'ten önce açılır.
         // Ekran görüntüsü yalnızca <all_urls> ile kalıcı çalışır (tek site izni yetmez; bkz. capture-guard).
         const granted = await chrome.permissions.request({ origins: [...SCREENSHOT_PERMISSION_ORIGINS] });
         if (!granted) return false;
-        await sendRuntimeMessage<LiveSessionSnapshot>({ type: 'RETRY_CAPTURE_INJECTION' }).catch(() => undefined);
+        if (options?.refreshRecording !== false) {
+          await sendRuntimeMessage<LiveSessionSnapshot>({ type: 'RETRY_CAPTURE_INJECTION' }).catch(() => undefined);
+        }
         return true;
       } catch {
         return false;
       }
     },
 
-    async captureScreenshot(options?: { addToSession?: boolean }): Promise<CaptureScreenshotResult> {
-      try {
-        const res = await sendRuntimeMessage<CaptureScreenshotResult>({
-          type: 'CAPTURE_SCREENSHOT',
-          ...(options?.addToSession !== undefined ? { addToSession: options.addToSession } : {}),
-        });
-        if (!res) return { file: null, issue: 'capture-failed' };
-        if (res.file) {
-          const parsed = EvidenceFileSchema.safeParse(res.file);
-          return parsed.success
-            ? { ...res, file: parsed.data }
-            : { file: null, issue: 'capture-failed' };
-        }
-        return res;
-      } catch {
-        return { file: null, issue: 'capture-failed' };
-      }
+    captureScreenshot(options) {
+      return requestScreenshot({
+        type: 'CAPTURE_SCREENSHOT',
+        ...(options?.addToSession !== undefined ? { addToSession: options.addToSession } : {}),
+      });
+    },
+
+    captureExecutionScreenshot() {
+      return requestScreenshot({ type: 'CAPTURE_EXECUTION_SCREENSHOT' });
     },
 
     async loadSessionScreenshots(): Promise<EvidenceFile[]> {

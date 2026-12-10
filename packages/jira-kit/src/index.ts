@@ -10,3 +10,4 @@ export { classifyJiraHttpFailure, describeJiraHttpFailure, type JiraHttpFailureC
 export * from './jira-url.js';
 export * from './jira-session.js';
 export * from './project-search.js';
+export * from './execution-evidence.js';

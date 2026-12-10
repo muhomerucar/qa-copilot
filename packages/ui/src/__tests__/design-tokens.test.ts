@@ -18,6 +18,13 @@ const uiCss = read('styles/ui.css');
 const tokensCss = read('styles/tokens.css');
 const components = [...tsxFiles('components'), 'AppShell.tsx'];
 
+function reducedMotionStoppedSelectors(): string[] {
+  const css = uiCss.replace(/\/\*[\s\S]*?\*\//g, '');
+  const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(css);
+  return [...(reduced?.[1] ?? '').matchAll(/([^{}]+)\{\s*animation:\s*none\b/g)]
+    .flatMap(([, selectors]) => selectors!.split(',').map((selector) => selector.trim()));
+}
+
 describe('tipografi ölçeği (--fs-*)', () => {
   it('tokens.css 7 kademeyi artan sırada tanımlar', () => {
     const sizes = ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl'].map((k) => {
@@ -143,8 +150,7 @@ describe('boşluk, hareket ve katman (z-index) tokenları', () => {
     expect(users.length).toBeGreaterThan(0);
     for (const sel of users) expect(ALLOWED, `sonsuz animasyon izinli değil: ${sel}`).toContain(sel);
     // Dönen gösterge 0,01 ms'lik süre kısaltmasıyla titrer: reduced-motion altında açıkça durdurulur
-    const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(uiCss);
-    expect(reduced?.[1]).toMatch(/\.qc-spin\s*\{\s*animation:\s*none/);
+    expect(reducedMotionStoppedSelectors()).toContain('.qc-spin');
   });
 
   it('"an" hareketi (--dur-moment) ≤ 400ms; yalnızca mühür, kayıt daveti, canlı nokta yanması ve AI değişiklik vurgusu kullanır ve yalnızca transform/opacity oynatır (SKILL.md §7)', () => {
@@ -171,10 +177,10 @@ describe('boşluk, hareket ve katman (z-index) tokenları', () => {
       for (const p of props) expect(['transform', 'opacity'], `${name} keyframe özelliği: ${p}`).toContain(p);
     }
     // Gecikmeli davet, reduced-motion altında gecikme boyunca halkayı göstermesin: tamamen kapanır
-    const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(uiCss);
-    expect(reduced?.[1]).toMatch(/\.qc-rec-mark::after\s*\{\s*animation:\s*none/);
+    const stoppedSelectors = reducedMotionStoppedSelectors();
+    expect(stoppedSelectors).toContain('.qc-rec-mark::after');
     // AI değişiklik vurgusu bilgi taşımaz: reduced-motion altında 0,01 ms'lik bir yanıp sönme bile kalmaz
-    expect(reduced?.[1]).toMatch(/\.is-ai-changed::after\s*\{\s*animation:\s*none/);
+    expect(stoppedSelectors).toContain('.is-ai-changed::after');
   });
 
   it('kayıt düğmesi etkileşime tepki verir: üzerine gelince/odakta nokta dolar, basınca düğme içe çöker (yalnızca transform)', () => {

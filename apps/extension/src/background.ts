@@ -33,6 +33,7 @@ import {
 } from '@qa-copilot/core';
 import { redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
 import {
+  ExecutionEvidenceResultSchema,
   JiraCreateMetaSnapshotSchema,
   JiraFieldSearchOptionsSchema,
   JiraSessionCredentialSchema,
@@ -500,22 +501,33 @@ async function resolveSessionTab(session: ExtensionSessionData) {
   );
 }
 
-async function captureVisibleTabFile(session: ExtensionSessionData): Promise<{
+async function captureVisibleTabFile(session?: ExtensionSessionData): Promise<{
   file: EvidenceFile | null;
   issue?: ScreenshotIssue | undefined;
   tab: chrome.tabs.Tab | null;
 }> {
-  const decision = await resolveSessionTab(session);
+  const decision = session
+    ? await resolveSessionTab(session)
+    : resolveCaptureTab(undefined, null, await getActiveTab());
   const tab = decision.kind === 'recorded' || decision.kind === 'active' ? decision.tab : null;
   let screenshotDataUrl: string | undefined;
   let screenshotIssue: ScreenshotIssue | undefined;
 
   if (decision.kind === 'recorded-closed') {
     screenshotIssue = 'tab-closed';
+  } else if (!session && isRestrictedUrl(tab?.url)) {
+    screenshotIssue = 'restricted-page';
   } else if (tab?.windowId !== undefined && canScreenshotTab(tab)) {
     // captureVisibleTab pencerenin GÖRÜNÜR sekmesini çeker: kayıtlı sekme arka plandaysa görüntü alınmaz
     try {
       screenshotDataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+      if (!session) {
+        const [visibleTab] = await chrome.tabs.query({ windowId: tab.windowId, active: true }).catch(() => []);
+        if (!visibleTab || visibleTab.id !== tab.id || (tab.url && visibleTab.url !== tab.url)) {
+          screenshotDataUrl = undefined;
+          screenshotIssue = 'capture-failed';
+        }
+      }
     } catch (err) {
       screenshotIssue = classifyScreenshotError(err, tab.url, await hasScreenshotAccess());
     }
@@ -523,15 +535,17 @@ async function captureVisibleTabFile(session: ExtensionSessionData): Promise<{
     screenshotIssue =
       tab && tab.active === false
         ? 'background-tab'
-        : classifyScreenshotError(undefined, tab?.url ?? session.tabUrl);
+        : classifyScreenshotError(undefined, tab?.url ?? session?.tabUrl);
   }
 
   // Nedeni oturuma yaz (UI kısa bir yönlendirme gösterir); başarıda önceki sorun temizlenir
-  await updateSession((s) => {
-    if (s.screenshotIssue === screenshotIssue) return null;
-    const { screenshotIssue: _previous, ...rest } = s;
-    return screenshotIssue ? { ...rest, screenshotIssue } : rest;
-  });
+  if (session) {
+    await updateSession((s) => {
+      if (s.screenshotIssue === screenshotIssue) return null;
+      const { screenshotIssue: _previous, ...rest } = s;
+      return screenshotIssue ? { ...rest, screenshotIssue } : rest;
+    });
+  }
 
   if (!screenshotDataUrl) {
     return { file: null, issue: screenshotIssue, tab };
@@ -844,6 +858,11 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         sendResponse(await captureScreenshotNow(msg.addToSession ?? true));
         return;
       }
+      case 'CAPTURE_EXECUTION_SCREENSHOT': {
+        const { file, issue } = await captureVisibleTabFile();
+        sendResponse({ file, ...(issue ? { issue } : {}) });
+        return;
+      }
       case 'GET_SESSION_SCREENSHOTS': {
         const files = await sessionShotsStore.loadAll().catch(() => []);
         await updateSession((s) => (s.screenshotsCount === files.length ? null : { ...s, screenshotsCount: files.length }));
@@ -1099,6 +1118,24 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
             return JiraSubmissionResultSchema.parse(raw);
           }
           return makeJiraClient(msg.conn, pat).submitIssue(msg.payload);
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_SAVE_EXECUTION_EVIDENCE': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const gw = msg.conn.gatewayUrl?.trim();
+          if (gw) {
+            const raw = await callGatewayOrThrow(gw, '/api/v1/jira/execution-evidence', pat, {
+              baseUrl: msg.conn.baseUrl,
+              target: msg.conn.target,
+              payload: msg.payload,
+            });
+            const result = ExecutionEvidenceResultSchema.safeParse(raw);
+            if (!result.success) throw new Error('Koşumun kaydedildiği doğrulanamadı. Jira’da koşumu kontrol et.');
+            return result.data;
+          }
+          return makeJiraClient(msg.conn, pat).saveExecutionEvidence(msg.payload);
         });
         sendResponse(res);
         return;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
   DEFAULT_CAPTURE_SETTINGS,
@@ -38,7 +38,9 @@ import { isJiraExportEnabled, type HostBridge, type LlmConnectionTarget, type Re
 import { llmPrefsFromTeamConfig } from './llm-prefs.js';
 import { isMacPlatform } from './platform.js';
 import { createSampleEvidenceBundle, generateSampleScreenshotDataUrl } from './sample-data.js';
-import { BlurTargetModal } from './components/BlurTargetModal.js';
+import { ScreenshotEditorModal } from './components/ScreenshotEditorModal.js';
+import { ExecutionEvidenceView } from './components/ExecutionEvidenceView.js';
+import { ViewTabs, tabPanelProps } from './components/ViewTabs.js';
 import { BundleSummaryAside } from './components/BundleSummaryAside.js';
 import { AiAssistPanel } from './components/AiAssistPanel.js';
 import { ByoChatPanel } from './components/ByoChatPanel.js';
@@ -55,7 +57,6 @@ import { type CopyFormat, type EvidenceSelection, type FlowStep } from './flow-t
 import { GuideModal } from './components/GuideModal.js';
 import { EvidenceCard } from './components/EvidenceCard.js';
 
-import { JiraExportView } from './components/JiraExportView.js';
 import { createJiraTransferStore } from './components/jira-transfers.js';
 import { SessionSummaryCardView } from './components/SessionSummaryCard.js';
 import { SettingsView, type ConnectionSettingsTarget } from './components/SettingsView.js';
@@ -82,6 +83,9 @@ import { newEvidenceId } from './ingest.js';
 import { LiveNetworkInspector } from './components/LiveNetworkInspector.js';
 
 const NO_AI_CHANGES: ReadonlySet<DraftFieldKey> = new Set();
+const JiraExportView = lazy(async () => ({
+  default: (await import('./components/JiraExportView.js')).JiraExportView,
+}));
 
 export interface AppShellProps {
   bridge: HostBridge;
@@ -106,6 +110,8 @@ const TONES = [
   ['technical', 'Teknik'],
 ] as const;
 const DEFAULT_SELECTION: EvidenceSelection = { screenshot: true, errors: true, steps: true, files: true };
+const WORK_VIEWS = [['finding', 'Bulgu kaydı'], ['execution', 'Koşum kanıtı']] as const;
+type WorkView = (typeof WORK_VIEWS)[number][0];
 
 export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = false }: AppShellProps) {
   const [prefs, setPrefs] = useState<UiPreferences>(() => {
@@ -120,6 +126,18 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
   const [settingsEntry, setSettingsEntry] = useState<'general' | ConnectionSettingsTarget | null>(null);
   const showSettings = settingsEntry !== null;
   const [showJiraExportView, setShowJiraExportView] = useState(false);
+  const workTabsId = useId();
+  const [workView, setWorkView] = useState<WorkView>('finding');
+  const [executionVisited, setExecutionVisited] = useState(false);
+  // Koşum kanıtı yalnızca Xray Data Center içindir: Jira DC adresi girilmeden sekmeler hiç görünmez (tek odak).
+  const executionEvidenceAvailable =
+    bridge.mode === 'extension' &&
+    !!bridge.captureExecutionScreenshot &&
+    !!bridge.jira?.saveExecutionEvidence &&
+    prefs.jiraTarget === 'data-center' &&
+    isJiraExportEnabled(prefs);
+  const showWorkTabs = executionEvidenceAvailable && !showSettings;
+  const showExecutionView = showWorkTabs && workView === 'execution';
   const [bundle, setBundleUnchecked] = useState<EvidenceBundle | null>(initialBundle);
   const [inlineAlert, setInlineAlert] = useState<InlineAlertState | null>(null);
   const [copiedDraft, setCopiedDraft] = useState(false);
@@ -230,6 +248,13 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
   const toastTimer = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => () => {
+    if (toastTimer.current !== null) {
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', prefs.theme);
@@ -433,8 +458,11 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
 
   function notify(message: string) {
     setToast(message);
-    if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => {
+      toastTimer.current = null;
+      setToast(null);
+    }, 2600);
   }
 
   const redactionOptions = useMemo<RedactionOptions>(
@@ -718,7 +746,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     notify,
     teamConfig,
     // Diğer ekran ve diyaloglardaki yapıştırma yeni kanıt olarak yakalanmaz.
-    pasteBlocked: showSettings || showJiraExportView || blurTargetId !== null || showGuide || showReproductionEditor,
+    pasteBlocked: showSettings || showJiraExportView || showExecutionView || blurTargetId !== null || showGuide || showReproductionEditor,
   });
 
   const {
@@ -988,9 +1016,10 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
 
       {/* 1. YALIN ÜST ÇUBUK — marka mührü + aynı hiza rayı */}
       <AppHeader
-        hasBundle={bundle !== null}
+        hasBundle={bundle !== null && !showExecutionView}
         showSettings={showSettings}
-        showJiraExportView={showJiraExportView}
+        showJiraExportView={showJiraExportView && !showExecutionView}
+        showExecutionView={showExecutionView}
         extensionRecording={bridge.mode === 'extension' && liveSession.recording}
         liveStartedAt={liveSession.startedAt}
         onStopLive={handleStopLiveSession}
@@ -999,6 +1028,15 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
         onToggleSettings={() => showSettings ? closeSettings() : setSettingsEntry('general')}
         appVersion={bridge.appVersion}
       />
+
+      {showWorkTabs && (
+        <ViewTabs label="Çalışma alanı" idBase={workTabsId} value={workView} options={WORK_VIEWS}
+          onChange={(view) => {
+            setWorkView(view);
+            if (view === 'execution') setExecutionVisited(true);
+          }}
+        />
+      )}
 
       {confirmNewRecord && (
         <ConfirmNewRecordDialog
@@ -1011,12 +1049,13 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       )}
 
       {/* 2. SAKİN 3 ADIMLI İLERLEME ÇUBUĞU (Semantik <ol> listesi — Dalga 4.8) */}
-      {bundle && !showSettings && !showJiraExportView && (
+      {bundle && !showSettings && !showJiraExportView && !showExecutionView && (
         <FlowStepper step={step} onStepChange={goToStep} privacyReview={privacyReview} />
       )}
 
       {/* 3. ANA İÇERİK */}
       <main className="qc-main">
+        <div {...(showWorkTabs ? tabPanelProps(workTabsId, 'finding') : {})} hidden={showExecutionView}>
         {inlineAlert && !showSettings && !showJiraExportView && (
           <div
             className={`qc-inline-alert ${inlineAlert.tone === 'danger' ? 'is-danger' : ''}`}
@@ -1071,33 +1110,35 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             onRemoveDetailOrigin={detailOrigins ? (origin) => void detailOrigins.remove(origin) : undefined}
           />
         ) : showJiraExportView && redactionResult && draft ? (
-          <JiraExportView
-            bridge={bridge}
-            prefs={prefs}
-            sanitizedBundle={redactionResult.sanitized}
-            redactionReport={redactionResult.report}
-            redactionOptions={redactionOptions}
-            draft={draft}
-            projects={teamConfig?.jira?.projects}
-            jiraUser={jiraUser}
-            transferStore={jiraTransfers}
-            titleInput={customTitle ?? draft.title}
-            titleEdited={customTitle !== null}
-            titleFromAi={externalDraft !== null}
-            titleMaskedCount={customTitle === null ? 0 : maskedCountOf(customTitle, redactionOptions)}
-            onTitleChange={setCustomTitle}
-            onTitleReset={() => setCustomTitle(null)}
-            onRememberJiraTarget={(jiraProjectKey, jiraIssueType) =>
-              setPrefs((prev) => ({ ...prev, jiraProjectKey, jiraIssueType }))
-            }
-            onBack={() => {
-              focusPageHeading.current = true;
-              setShowJiraExportView(false);
-            }}
-            onStartNew={() => setConfirmNewRecord(true)}
-            onOpenSettings={() => setSettingsEntry('jira')}
-            onNotify={notify}
-          />
+          <Suspense fallback={<p role="status">Jira aktarımı yükleniyor…</p>}>
+            <JiraExportView
+              bridge={bridge}
+              prefs={prefs}
+              sanitizedBundle={redactionResult.sanitized}
+              redactionReport={redactionResult.report}
+              redactionOptions={redactionOptions}
+              draft={draft}
+              projects={teamConfig?.jira?.projects}
+              jiraUser={jiraUser}
+              transferStore={jiraTransfers}
+              titleInput={customTitle ?? draft.title}
+              titleEdited={customTitle !== null}
+              titleFromAi={externalDraft !== null}
+              titleMaskedCount={customTitle === null ? 0 : maskedCountOf(customTitle, redactionOptions)}
+              onTitleChange={setCustomTitle}
+              onTitleReset={() => setCustomTitle(null)}
+              onRememberJiraTarget={(jiraProjectKey, jiraIssueType) =>
+                setPrefs((prev) => ({ ...prev, jiraProjectKey, jiraIssueType }))
+              }
+              onBack={() => {
+                focusPageHeading.current = true;
+                setShowJiraExportView(false);
+              }}
+              onStartNew={() => setConfirmNewRecord(true)}
+              onOpenSettings={() => setSettingsEntry('jira')}
+              onNotify={notify}
+            />
+          </Suspense>
         ) : !bundle ? (
           /* İLK AÇILIŞ (420px tek kolon / 1280px iki kolon) */
           <OnboardingView
@@ -1559,10 +1600,16 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             />
           </div>
         )}
+        </div>
+        {(showWorkTabs || executionVisited) && (
+          <div {...tabPanelProps(workTabsId, 'execution')} hidden={!showExecutionView}>
+            {executionVisited && <ExecutionEvidenceView bridge={bridge} prefs={prefs} notify={notify} />}
+          </div>
+        )}
       </main>
 
       {/* 4. YAPIŞKAN ALT ÇUBUK — Her adımda en fazla 1 birincil + 1 ikincil aksiyon */}
-      {bundle && !showSettings && !showJiraExportView && (
+      {bundle && !showSettings && !showJiraExportView && !showExecutionView && (
         <FlowFooter
           step={step}
           selectedCount={selectedCount}
@@ -1576,11 +1623,13 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       )}
 
       {/* ODAKLI GÖRSEL BLUR MODALI */}
-      {blurTargetId && blurTargetFile?.dataUrl && (
-        <BlurTargetModal
-          targetId={blurTargetId}
-          imageDataUrl={blurTargetFile.dataUrl}
-          setBundle={setBundle}
+      {!showExecutionView && blurTargetFile?.dataUrl && (
+        <ScreenshotEditorModal
+          file={{ ...blurTargetFile, dataUrl: blurTargetFile.dataUrl }}
+          onSave={(updated) => setBundle((prev) => prev ? {
+            ...prev,
+            files: prev.files.map((file) => file.id === updated.id ? updated : file),
+          } : prev)}
           onClose={() => setBlurTargetId(null)}
           notify={notify}
         />

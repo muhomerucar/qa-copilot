@@ -14,9 +14,10 @@ export interface EvidenceCardProps {
   screenshot?: EvidenceFile | undefined;
   /** Maskelenmiş paketteki tüm ekran görüntüleri (görsel blur zaten işlenmiş hâlde). */
   screenshots?: EvidenceFile[] | undefined;
-  facts: EvidenceFacts;
+  facts?: EvidenceFacts;
   /** Verilirse aktif görselin düzenleyicisi açılabilir. */
   onHideAreas?: ((fileId: string) => void) | undefined;
+  onRemoveScreenshot?: ((fileId: string) => void) | undefined;
   /** Ortak "Kanıt ve zaman çizgisi" kartının içinde gömülü çizilir (ayrı .qc-card çerçevesi yok). */
   embedded?: boolean | undefined;
 }
@@ -25,7 +26,7 @@ export interface EvidenceCardProps {
  * Bulgunun kanıtı: gerçek ekran görüntüsü (tek veya çoklu galeri), kaç alanın gizlendiği ve olay sayaçları.
  * Burada gösterilen görseller, Jira'ya ve .zip'e giden görsellerle aynıdır.
  */
-export function EvidenceCard({ screenshot, screenshots, facts, onHideAreas, embedded = false }: EvidenceCardProps) {
+export function EvidenceCard({ screenshot, screenshots, facts, onHideAreas, onRemoveScreenshot, embedded = false }: EvidenceCardProps) {
   const shots = (screenshots ?? (screenshot ? [screenshot] : [])).filter((s) => Boolean(s.dataUrl));
   const [activeIndex, setActiveIndex] = useState(0);
   const safeIdx = Math.min(activeIndex, Math.max(0, shots.length - 1));
@@ -92,6 +93,13 @@ export function EvidenceCard({ screenshot, screenshots, facts, onHideAreas, embe
               ))}
             </div>
           )}
+          {onRemoveScreenshot && (
+            <div className="qc-execution-shot-actions">
+              <button type="button" className="qc-link-btn" onClick={() => onRemoveScreenshot(activeShot.id)}>
+                Görüntüyü kaldır
+              </button>
+            </div>
+          )}
         </>
       ) : (
         <StateView
@@ -101,20 +109,22 @@ export function EvidenceCard({ screenshot, screenshots, facts, onHideAreas, embe
         />
       )}
 
-      <ul className="qc-facts" aria-label="Kanıt özeti">
-        <li className={facts.network > 0 ? 'has-error' : ''}>
-          <b className="qc-tabular">{facts.network}</b>
-          <span>ağ hatası</span>
-        </li>
-        <li className={facts.console > 0 ? 'has-error' : ''}>
-          <b className="qc-tabular">{facts.console}</b>
-          <span>konsol hatası</span>
-        </li>
-        <li>
-          <b className="qc-tabular">{facts.steps}</b>
-          <span>adım</span>
-        </li>
-      </ul>
+      {facts && (
+        <ul className="qc-facts" aria-label="Kanıt özeti">
+          <li className={facts.network > 0 ? 'has-error' : ''}>
+            <b className="qc-tabular">{facts.network}</b>
+            <span>ağ hatası</span>
+          </li>
+          <li className={facts.console > 0 ? 'has-error' : ''}>
+            <b className="qc-tabular">{facts.console}</b>
+            <span>konsol hatası</span>
+          </li>
+          <li>
+            <b className="qc-tabular">{facts.steps}</b>
+            <span>adım</span>
+          </li>
+        </ul>
+      )}
     </div>
   );
 }

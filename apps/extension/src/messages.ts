@@ -1,5 +1,6 @@
 import type { ConsoleError, EvidenceBundle, EvidenceFile, FindingReview, NetworkError, NetworkRequest, PageVitalsReport, UserStep } from '@qa-copilot/core';
 import type {
+  ExecutionEvidenceInput,
   JiraAttachmentInput,
   JiraIssueLinkInput,
   JiraSubmissionPayload,
@@ -21,6 +22,7 @@ export type ExtensionRequestMessage =
   | { type: 'GET_LIVE_NETWORK'; startedAt: string }
   | { type: 'SET_LIVE_NETWORK_REQUEST_INCLUDED'; startedAt: string; id: string; included: boolean }
   | { type: 'CAPTURE_SCREENSHOT'; addToSession?: boolean | undefined }
+  | { type: 'CAPTURE_EXECUTION_SCREENSHOT' }
   | { type: 'GET_SESSION_SCREENSHOTS' }
   | { type: 'REMOVE_SESSION_SCREENSHOT'; id: string }
   | { type: 'CAPTURE_BUG_NOW'; skipNewScreenshot?: boolean | undefined }
@@ -41,6 +43,7 @@ export type ExtensionRequestMessage =
   | { type: 'JIRA_CLEAR_PAT' }
   | { type: 'JIRA_GET_SESSION_USER'; conn?: JiraConnectionSettings | undefined }
   | { type: 'JIRA_TEST_CONNECTION'; conn: JiraConnectionSettings; candidatePat?: string | undefined }
+  | { type: 'JIRA_SAVE_EXECUTION_EVIDENCE'; conn: JiraConnectionSettings; payload: ExecutionEvidenceInput }
   | { type: 'JIRA_LIST_PROJECTS'; conn: JiraConnectionSettings }
   | { type: 'JIRA_LIST_ISSUE_TYPES'; conn: JiraConnectionSettings; projectKey: string }
   | {

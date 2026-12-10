@@ -34,7 +34,7 @@ const shared = { esbuild: { legalComments: 'eof' } };
 const target = `chrome${minChrome}`;
 
 // 1. Side Panel React UI + public/manifest.json
-await build({
+const sidePanelBuild = await build({
   configFile: false,
   ...shared,
   root: rootDir,
@@ -136,8 +136,6 @@ const PAGE_INTERCEPTOR_SOURCE_URL = '//# sourceURL=qa-copilot-page-interceptor.j
 fs.appendFileSync(path.join(outDir, 'page-interceptor.js'), `\n${PAGE_INTERCEPTOR_SOURCE_URL}\n`);
 fs.appendFileSync(path.join(outDir, 'perf-observer.js'), '\n//# sourceURL=qa-copilot-perf-observer.js\n');
 
-console.log('✅ Chrome/Edge MV3 eklenti paketi hazır:', outDir);
-
 // 5. Bekçi: content.js ve page-interceptor.js her sekmeye enjekte edilir; yanlışlıkla zod gibi
 //    büyük bağımlılıklar içeri girerse (ör. @qa-copilot/core import'u) build başarısız olur.
 const INJECTED_SIZE_LIMIT_BYTES = 30_000;
@@ -172,8 +170,13 @@ for (const file of ['content.js', 'page-interceptor.js', 'perf-observer.js']) {
 //    tasarım dalgası (adım geçişi, AI değişiklik vurgusu, yerinde onay) içindir.
 //    v0.4.2 (10 Ara 2026): AI taslağının saklanması ve ağ ayrıntısı servisleri JS'i 641.910 / 640.000'e çıkardı. Yeni
 //    bağımlılık yok, büyüme özellik kodu (6 Ara kararı geçerli) → JS 640 → 660 KB; pay yine orta boy bir kütüphaneyi düşürür.
+//    PR #1 (Xray koşum kanıtı, 10 Ara 2026, kullanıcı kararı): Jira aktarım ekranı ilk kullanımda yüklenen ayrı bir parçaya
+//    alındı. `js` artık panelin AÇILIŞTA yüklediği kodu (giriş + statik içe aktarımlar) sayar: 610.445 / 660.000.
+//    Sonradan yüklenen parçaya giren büyük bir bağımlılık gözden kaçmasın diye `jsTotal` tüm Side Panel JS'ini sayar:
+//    663.014 / 700.000 (pay yine orta boy bir kütüphaneyi düşürür).
 const BUDGETS = {
   js: Number(process.env.QA_BUDGET_JS_BYTES ?? 660_000),
+  jsTotal: Number(process.env.QA_BUDGET_JS_TOTAL_BYTES ?? 700_000),
   css: Number(process.env.QA_BUDGET_CSS_BYTES ?? 50_000),
   font: Number(process.env.QA_BUDGET_FONT_BYTES ?? 240_000),
 };
@@ -183,13 +186,25 @@ const sumBy = (re) =>
     .readdirSync(assetsDir)
     .filter((f) => re.test(f))
     .reduce((n, f) => n + fs.statSync(path.join(assetsDir, f)).size, 0);
-const measured = { js: sumBy(/^sidepanel-.*\.js$/), css: sumBy(/\.css$/), font: sumBy(/\.woff2$/) };
+// Giriş dosyasını ve açılışta çekilen tüm statik JS parçalarını bir kez say.
+const outputs = (Array.isArray(sidePanelBuild) ? sidePanelBuild : [sidePanelBuild]).flatMap(({ output }) => output);
+const chunks = new Map(outputs.filter((output) => output.type === 'chunk').map((chunk) => [chunk.fileName, chunk]));
+const startupFiles = new Set([...chunks.values()].filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName));
+for (const file of startupFiles) {
+  for (const imported of chunks.get(file).imports) {
+    if (chunks.has(imported)) startupFiles.add(imported);
+  }
+}
+const startupJs = [...startupFiles].reduce((size, file) => size + fs.statSync(path.join(outDir, file)).size, 0);
+const jsTotal = [...chunks.keys()].reduce((size, file) => size + fs.statSync(path.join(outDir, file)).size, 0);
+const measured = { js: startupJs, jsTotal, css: sumBy(/\.css$/), font: sumBy(/\.woff2$/) };
 const over = Object.entries(BUDGETS).filter(([k, limit]) => measured[k] > limit);
 console.log(
-  `Bundle bütçesi: JS ${measured.js}/${BUDGETS.js}, CSS ${measured.css}/${BUDGETS.css}, font ${measured.font}/${BUDGETS.font} bayt`,
+  `Bundle bütçesi: JS açılış ${measured.js}/${BUDGETS.js}, JS toplam ${measured.jsTotal}/${BUDGETS.jsTotal}, CSS ${measured.css}/${BUDGETS.css}, font ${measured.font}/${BUDGETS.font} bayt`,
 );
 if (over.length > 0) {
   throw new Error(
     `Side Panel bundle bütçesi aşıldı: ${over.map(([k]) => `${k} ${measured[k]} > ${BUDGETS[k]}`).join(', ')}`,
   );
 }
+console.log('✅ Chrome/Edge MV3 eklenti paketi hazır:', outDir);

@@ -73,6 +73,7 @@ export interface GatewayAuditEvent {
     | 'jira.createmeta'
     | 'jira.submit'
     | 'jira.retry-artifacts'
+    | 'jira.execution-evidence'
     | 'jira.search-users'
     | 'jira.search-epics'
     | 'jira.search-issues'

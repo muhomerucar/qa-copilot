@@ -3,6 +3,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import {
+  ExecutionEvidenceError,
+  ExecutionEvidenceInputSchema,
   JiraAttachmentInputSchema,
   JiraFieldSearchOptionsSchema,
   JiraHttpError,
@@ -58,6 +60,11 @@ const RetryArtifactsBodySchema = BaseJiraBodySchema.extend({
   attachments: z.array(JiraAttachmentInputSchema).default([]),
   issueLinks: z.array(JiraIssueLinkInputSchema).default([]),
 });
+
+const ExecutionEvidenceBodySchema = BaseJiraBodySchema.extend({
+  target: z.literal('data-center'),
+  payload: ExecutionEvidenceInputSchema,
+}).strict();
 
 const SearchUsersBodySchema = BaseJiraBodySchema.extend({
   query: z.string().max(120).default(''),
@@ -379,6 +386,37 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     });
 
     return c.json(result, result.status === 'unknown' ? 502 : 200);
+  });
+
+  app.post('/api/v1/jira/execution-evidence', async (c) => {
+    const started = Date.now();
+    const pat = extractPat(c);
+    if (!pat) return c.json({ error: 'X-Jira-Pat başlığı eksik.' }, 401);
+
+    const parsed = ExecutionEvidenceBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Geçersiz koşum kanıtı isteği.' }, 400);
+
+    const check = isAllowedJiraBaseUrl(parsed.data.baseUrl, allowedOrigins, urlOptions);
+    if (!check.ok) return c.json({ error: check.reason }, 403);
+
+    const auditRun = (status: 'ok' | 'error') => audit({
+      timestamp: new Date().toISOString(),
+      action: 'jira.execution-evidence',
+      targetOrigin: check.normalizedOrigin,
+      status,
+      durationMs: Date.now() - started,
+    });
+    try {
+      const result = await makeClient(check.normalizedBaseUrl, 'data-center', pat).saveExecutionEvidence(parsed.data.payload);
+      auditRun('ok');
+      return c.json(result);
+    } catch (err) {
+      auditRun('error');
+      const error = err instanceof ExecutionEvidenceError
+        ? err.message
+        : 'Koşumun kaydedildiği doğrulanamadı. Jira’da koşumu kontrol et.';
+      return c.json({ error }, 502);
+    }
   });
 
   function registerSearchRoute<

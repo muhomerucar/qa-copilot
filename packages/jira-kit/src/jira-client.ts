@@ -28,6 +28,15 @@ import {
 import { foldProjectSearchText, projectMatchesFoldedQuery } from './project-search.js';
 
 import { normalizeJiraBaseUrl, resolveJiraRestUrl } from './jira-url.js';
+import {
+  ExecutionEvidenceError,
+  ExecutionEvidenceInputSchema,
+  nameNewExecutionEvidence,
+  writeExecutionEvidenceInOrder,
+  type ExecutionEvidenceInput,
+  type ExecutionEvidenceResult,
+} from './execution-evidence.js';
+import { stripImageMetadataFromDataUrl } from './image-metadata.js';
 import { JiraHttpError } from './jira-errors.js';
 
 export { JiraIssueTypeNotFoundError, JiraHttpError };
@@ -53,6 +62,13 @@ const JiraUserResponseSchema = z.object({
   active: z.boolean().optional(),
 });
 const JiraCreateResponseSchema = z.object({ key: JiraIssueKeySchema });
+const XrayTestRunSchema = z.object({
+  id: z.number().int().positive().safe(),
+  testExecKey: JiraIssueKeySchema,
+  testKey: JiraIssueKeySchema,
+  status: z.string(),
+  evidences: z.array(z.object({ fileName: z.string() })).nullish(),
+});
 const JiraErrorResponseSchema = z.object({
   errors: z.record(z.string().max(150), z.string().max(1500)).optional(),
   errorMessages: z.array(z.string().max(1500)).max(30).optional(),
@@ -292,6 +308,74 @@ export class JiraRestClient {
       Accept: 'application/json',
       'X-Atlassian-Token': 'no-check',
     };
+  }
+
+  /** Xray Data Center: yalnızca kimlikleri eşleşen mevcut koşuma ekleme yapar. */
+  async saveExecutionEvidence(input: ExecutionEvidenceInput): Promise<ExecutionEvidenceResult> {
+    if (this.cfg.target !== 'data-center') {
+      throw new ExecutionEvidenceError('Koşuma kanıt eklemek için Jira Data Center bağlantısı seç.');
+    }
+    const parsed = ExecutionEvidenceInputSchema.safeParse(input);
+    if (!parsed.success) throw new ExecutionEvidenceError('Koşum kimliklerini ve ekran görüntülerini kontrol et.');
+    const { executionId, scenarioId } = parsed.data;
+    const [executionKey, scenarioKey] = await Promise.all([
+      this.executionIssueKey(executionId), this.executionIssueKey(scenarioId),
+    ]);
+    const key = JSON.stringify([this.baseUrl, executionKey, scenarioKey]);
+    return writeExecutionEvidenceInOrder(key, () => this.updateExecutionRun(executionKey, scenarioKey, parsed.data));
+  }
+
+  private async updateExecutionRun(
+    executionKey: string,
+    scenarioKey: string,
+    { outcome, screenshots }: ExecutionEvidenceInput,
+  ): Promise<ExecutionEvidenceResult> {
+    const endpoint = `${this.baseUrl}/rest/raven/1.0/api/testrun`;
+    const query = new URLSearchParams({ testExecIssueKey: executionKey, testIssueKey: scenarioKey });
+    const headers = this.jsonHeaders();
+    const response = await this.fetchImpl(`${endpoint}?${query}`, { headers }).catch(() => {
+      throw new ExecutionEvidenceError('Jira’ya ulaşılamadı. Bağlantıyı kontrol edip tekrar dene.');
+    });
+    const missingRun = 'Bu iki kimlikle koşum bulunamadı. Senaryonun koşuma eklendiğini kontrol et.';
+    if (response.status === 400 || response.status === 404) throw new ExecutionEvidenceError(missingRun);
+    if (!response.ok) throw new ExecutionEvidenceError(`Koşum okunamadı (HTTP ${response.status}). Jira erişimini kontrol et.`);
+    const run = XrayTestRunSchema.safeParse(await response.json().catch(() => null));
+    if (!run.success) throw new ExecutionEvidenceError('Koşum bilgisi okunamadı. Jira’da koşumu kontrol et.');
+    if (run.data.testExecKey !== executionKey || run.data.testKey !== scenarioKey) {
+      throw new ExecutionEvidenceError(missingRun);
+    }
+
+    const existingNames = run.data.evidences?.map(({ fileName }) => fileName) ?? [];
+    const add = nameNewExecutionEvidence(screenshots, existingNames).map(({ filename, data }) => ({
+      filename,
+      contentType: 'image/png',
+      data: stripImageMetadataFromDataUrl(`data:image/png;base64,${data}`).slice('data:image/png;base64,'.length),
+    }));
+    const shouldSetStatus = outcome !== 'keep' && outcome !== run.data.status;
+    if (add.length || shouldSetStatus) {
+      const saved = await this.fetchImpl(`${endpoint}/${run.data.id}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({
+          ...(shouldSetStatus ? { status: outcome } : {}),
+          ...(add.length ? { evidences: { add } } : {}),
+        }),
+      }).catch(() => {
+        throw new ExecutionEvidenceError('Kaydın sonucu doğrulanamadı. Jira’da koşumu kontrol et veya yeniden dene.');
+      });
+      if (!saved.ok) throw new ExecutionEvidenceError(`Koşum kaydedilemedi (HTTP ${saved.status}). Jira’da koşumu kontrol et.`);
+    }
+    return { executionKey, scenarioKey, outcome };
+  }
+
+  private async executionIssueKey(id: string): Promise<string> {
+    if (JiraIssueKeySchema.safeParse(id).success) return id;
+    const response = await this.fetchImpl(`${this.baseUrl}${this.apiBase}/issue/${id}?fields=key`, {
+      headers: this.jsonHeaders(),
+    }).catch(() => null);
+    const issue = JiraCreateResponseSchema.safeParse(response?.ok ? await response.json().catch(() => null) : null);
+    if (!issue.success) throw new ExecutionEvidenceError(`${id} kimlikli Jira kaydı okunamadı. Kimliği ve erişimini kontrol et.`);
+    return issue.data.key;
   }
 
   async verifyConnection(): Promise<JiraUserIdentity> {

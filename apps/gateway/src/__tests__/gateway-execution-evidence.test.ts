@@ -1,0 +1,34 @@
+import { expect, it, vi } from 'vitest';
+import { createGatewayApp } from '../app.js';
+
+it('koşum kanıtı yalnız izinli Jira adresine gider ve kanıt günlüğe alınmaz', async () => {
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ id: 40, testExecKey: 'QA-10', testKey: 'QA-20', status: 'TODO' }))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }));
+  const onAudit = vi.fn();
+  const app = createGatewayApp({ allowedJiraOrigins: ['https://jira.corp'], fetchImpl, onAudit });
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const payload = {
+    executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'FAIL',
+    screenshots: [{ filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', capturedOn: '2026-12-08', data }],
+  };
+  const send = (baseUrl: string, target = 'data-center', includePat = true) => app.request('/api/v1/jira/execution-evidence', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(includePat ? { 'X-Jira-Pat': 'test-pat' } : {}) },
+    body: JSON.stringify({ baseUrl, target, payload }),
+  });
+
+  expect((await send('https://other.corp')).status).toBe(403);
+  expect((await send('https://jira.corp', 'cloud')).status).toBe(400);
+  expect((await send('https://jira.corp', 'data-center', false)).status).toBe(401);
+  expect(fetchImpl).not.toHaveBeenCalled();
+
+  const result = await send('https://jira.corp');
+  expect(result.status).toBe(200);
+  expect(await result.json()).toEqual({ executionKey: 'QA-10', scenarioKey: 'QA-20', outcome: 'FAIL' });
+  expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://jira.corp/rest/raven/1.0/api/testrun/40');
+  expect(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).evidences.add[0].filename)
+    .toBe('qa-copilot-evidence 2026-12-08 (1) 12345678-1234-1234-1234-123456789012.png');
+  expect(onAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'jira.execution-evidence', status: 'ok' }));
+  expect(JSON.stringify(onAudit.mock.calls)).not.toMatch(/test-pat|iVBORw0KGgo/);
+});

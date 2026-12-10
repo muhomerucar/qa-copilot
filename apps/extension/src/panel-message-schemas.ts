@@ -1,5 +1,5 @@
 import { JiraTargetSchema, NetworkRequestSchema } from '@qa-copilot/core';
-import { JiraAttachmentInputSchema, JiraIssueKeySchema, JiraIssueLinkInputSchema, JiraSubmissionPayloadSchema, JiraTeamProviderSchema } from '@qa-copilot/jira-kit';
+import { ExecutionEvidenceInputSchema, JiraAttachmentInputSchema, JiraIssueKeySchema, JiraIssueLinkInputSchema, JiraSubmissionPayloadSchema, JiraTeamProviderSchema } from '@qa-copilot/jira-kit';
 import { LlmConnectionTargetSchema, LlmRequestIdSchema, LlmTestConnectionRequestSchema } from '@qa-copilot/ui/llm-runtime';
 import { z } from 'zod';
 
@@ -45,6 +45,7 @@ export const PANEL_MESSAGE_SCHEMAS = {
   CAPTURE_SCREENSHOT: z
     .object({ type: z.literal('CAPTURE_SCREENSHOT'), addToSession: z.boolean().optional() })
     .strict(),
+  CAPTURE_EXECUTION_SCREENSHOT: bare('CAPTURE_EXECUTION_SCREENSHOT'),
   GET_SESSION_SCREENSHOTS: bare('GET_SESSION_SCREENSHOTS'),
   CAPTURE_BUG_NOW: z
     .object({ type: z.literal('CAPTURE_BUG_NOW'), skipNewScreenshot: z.boolean().optional() })
@@ -65,6 +66,11 @@ export const PANEL_MESSAGE_SCHEMAS = {
   JIRA_TEST_CONNECTION: z
     .object({ type: z.literal('JIRA_TEST_CONNECTION'), conn: JiraConnectionSettingsSchema, candidatePat: SessionSecretSchema.optional() })
     .strict(),
+  JIRA_SAVE_EXECUTION_EVIDENCE: z.object({
+    type: z.literal('JIRA_SAVE_EXECUTION_EVIDENCE'),
+    conn: JiraConnectionSettingsSchema.extend({ target: z.literal('data-center') }),
+    payload: ExecutionEvidenceInputSchema,
+  }).strict(),
   JIRA_LIST_PROJECTS: z
     .object({ type: z.literal('JIRA_LIST_PROJECTS'), conn: JiraConnectionSettingsSchema })
     .strict(),
@@ -166,6 +172,7 @@ export const PANEL_MESSAGE_REJECTION: Partial<Record<PanelMessageType, string>> 
   LLM_HAS_KEY: 'Geçersiz AI bağlantı hedefi.',
   LLM_TEST_API_KEY: 'Geçersiz bağlantı testi isteği.',
   JIRA_TEST_CONNECTION: 'Geçersiz Jira bağlantı ayarı.',
+  JIRA_SAVE_EXECUTION_EVIDENCE: 'Koşum kimliklerini ve ekran görüntülerini kontrol et.',
   JIRA_LIST_PROJECTS: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_LIST_ISSUE_TYPES: 'Geçersiz Jira proje isteği.',
   JIRA_FETCH_CREATEMETA: 'Geçersiz Jira alan isteği.',

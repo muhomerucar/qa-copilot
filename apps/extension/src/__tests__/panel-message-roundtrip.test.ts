@@ -72,6 +72,10 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
           redactionsApplied: 2,
         }),
       () => jira.retryArtifacts(conn, 'QA-12', [attachment], [link]),
+      () => jira.saveExecutionEvidence!({ ...conn, target: 'data-center' }, {
+        executionId: 'QA-12', scenarioId: 'QA-13', outcome: 'FAIL',
+        screenshots: [{ filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', capturedOn: '2026-12-08', data: PNG.split(',')[1]! }],
+      }),
       () => jira.getSessionUser!(conn),
       () => jira.searchUsers!(conn, { query: 'omer', projectKey: 'PAY' }),
       () => jira.searchEpics!(conn, { query: 'auth', projectKey: 'PAY', includeAllProjects: false }),
@@ -92,6 +96,7 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
       () => bridge.captureBugNow!({ skipNewScreenshot: true }),
       () => bridge.captureScreenshot!(),
       () => bridge.captureScreenshot!({ addToSession: false }),
+      () => bridge.captureExecutionScreenshot!(),
       () => bridge.loadSessionScreenshots!(),
       () => bridge.removeSessionScreenshot!('shot-1'),
       () => bridge.captureBugNow!(),

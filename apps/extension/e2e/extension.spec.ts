@@ -22,6 +22,101 @@ async function analyzeSettled(page: import('@playwright/test').Page) {
 
 const distPath = path.resolve(import.meta.dirname, '../dist');
 
+test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında taşmaz', async () => {
+  test.setTimeout(60_000);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-copilot-execution-'));
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: 'chromium', headless: true,
+    args: [`--disable-extensions-except=${distPath}`, `--load-extension=${distPath}`],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${new URL(worker.url()).host}/sidepanel.html`);
+    await panel.bringToFront();
+    // Jira Data Center adresi yokken sekmeler hiç çizilmez (tek odak)
+    await expect(panel.getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
+    await expect(panel.getByRole('tablist', { name: 'Çalışma alanı' })).toHaveCount(0);
+    await panel.evaluate(() => localStorage.setItem(
+      'qa-copilot:ext-prefs:v1',
+      JSON.stringify({ jiraTarget: 'data-center', jiraBaseUrl: 'https://jira.example.test' }),
+    ));
+    await panel.reload();
+    const finding = panel.getByRole('tab', { name: 'Bulgu kaydı' });
+    const execution = panel.getByRole('tab', { name: 'Koşum kanıtı' });
+    await finding.focus();
+    await finding.press('ArrowRight');
+    await expect(execution).toBeFocused();
+    const form = panel.getByRole('tabpanel', { name: 'Koşum kanıtı' });
+    const executionId = form.getByLabel('Execution ID');
+    const scenarioId = form.getByLabel('Senaryo ID');
+    await executionId.fill('QA-100');
+    await scenarioId.fill('QA-101');
+    await form.getByLabel('Koşum sonucu').selectOption('PASS');
+
+    const capture = form.getByRole('button', { name: 'Ekran görüntüsü al' });
+    await capture.click();
+    await expect(form.getByRole('alert')).toContainText('korumalı sayfa');
+
+    for (const theme of ['light', 'dark']) {
+      await panel.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+      for (const width of [320, 420, 1280]) {
+        await panel.setViewportSize({ width, height: 780 });
+        expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        const left = (await executionId.boundingBox())!;
+        const right = (await scenarioId.boundingBox())!;
+        expect([left.y, left.height, left.width]).toEqual([right.y, right.height, right.width]);
+        await expect(form.locator('.qc-btn-primary')).toHaveCount(1);
+        expect((await analyzeSettled(panel)).violations).toEqual([]);
+      }
+    }
+
+    await execution.focus();
+    await execution.press('Home');
+    await expect(finding).toBeFocused();
+    await expect(panel.getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
+    await finding.press('End');
+    await expect(executionId).toHaveValue('QA-100');
+    await expect(form.getByLabel('Koşum sonucu')).toHaveValue('PASS');
+
+    const png = await panel.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 64;
+      canvas.getContext('2d')!.fillRect(1, 1, 94, 62);
+      return canvas.toDataURL('image/png');
+    });
+    await worker.evaluate((dataUrl) => {
+      chrome.tabs.captureVisibleTab = (() => Promise.resolve(dataUrl)) as typeof chrome.tabs.captureVisibleTab;
+    }, png);
+    await context.route('http://127.0.0.1/execution-evidence', (route) => route.fulfill({
+      contentType: 'text/html', body: '<title>Test sayfası</title><p>Koşum kanıtı örneği</p>',
+    }));
+    const tested = await context.newPage();
+    await tested.goto('http://127.0.0.1/execution-evidence');
+    await tested.bringToFront();
+    await capture.dispatchEvent('click');
+    await expect(form.getByRole('img', { name: 'Yakalanan ekran görüntüsü' })).toHaveAttribute('src', png);
+    expect(await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_SESSION_STATE' }))).toMatchObject({
+      recording: false, screenshotsCount: 0,
+    });
+
+    await panel.bringToFront();
+    await form.getByRole('button', { name: 'Gizle veya vurgula' }).click();
+    const editor = form.getByRole('dialog', { name: 'Görseli düzenle' });
+    await expect(editor.getByRole('img', { name: 'Ekran görüntüsü önizlemesi' })).toBeVisible();
+    const selection = editor.getByRole('group', { name: 'Görsel alan seçimi' });
+    await selection.focus();
+    await selection.press('Enter');
+    await selection.press('Enter');
+    await editor.getByRole('button', { name: 'Kaydet', exact: true }).click();
+    await expect(form.getByText('1 alan gizlendi', { exact: true })).toBeVisible();
+  } finally {
+    await context.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
 test('Chrome MV3 eklentisi yüklenir, Service Worker canlı kayıt başlatır/durdurur ve 420px Side Panel 0 WCAG ihlali verir', async () => {
   expect(fs.existsSync(path.join(distPath, 'manifest.json')), 'apps/extension/dist derlenmiş olmalıdır').toBe(true);
 
