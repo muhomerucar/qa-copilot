@@ -33,6 +33,9 @@ import {
   ExecutionEvidenceError,
   ExecutionEvidenceInputSchema,
   ExecutionIssueIdSchema,
+  ExecutionRunIdsSchema,
+  ExecutionStatusNameSchema,
+  ExecutionStatusesSchema,
   ExecutionTestsResultSchema,
   MAX_EXECUTION_EVIDENCE_BASE64_CHARS,
   MAX_EXECUTION_EVIDENCE_TEXT_BYTES,
@@ -43,6 +46,7 @@ import {
   writeExecutionEvidenceInOrder,
   type ExecutionEvidenceInput,
   type ExecutionEvidenceResult,
+  type ExecutionRunIds,
   type ExecutionTestsResult,
   type ExecutionVerification,
 } from './execution-evidence.js';
@@ -80,11 +84,13 @@ const XrayTestRunSchema = z.object({
   evidences: z.array(z.object({ fileName: z.string() })).nullish(),
   defects: z.array(z.object({ key: JiraIssueKeySchema })).nullish(),
 });
+const XrayStatusesSchema = z.array(z.object({ name: ExecutionStatusNameSchema })).min(1).max(1000);
 const XrayExecutionTestsSchema = z.array(z.object({
   key: JiraIssueKeySchema,
   summary: z.string().max(500).nullish(),
 })).max(MAX_EXECUTION_TESTS);
 const MAX_EXECUTION_TEST_PAGES = 40;
+const XRAY_API_PATH = '/rest/raven/1.0/api';
 
 function verificationStatus(found: boolean, observed: boolean): ExecutionVerification {
   if (found) return 'confirmed';
@@ -339,10 +345,7 @@ export class JiraRestClient {
     }
     const parsed = ExecutionEvidenceInputSchema.safeParse(input);
     if (!parsed.success) throw new ExecutionEvidenceError('Koşum kimliklerini ve kanıtları kontrol et.');
-    const { executionId, scenarioId } = parsed.data;
-    const [executionKey, scenarioKey] = await Promise.all([
-      this.executionIssueKey(executionId), this.executionIssueKey(scenarioId),
-    ]);
+    const [executionKey, scenarioKey] = await this.executionRunKeys(parsed.data);
     const key = JSON.stringify([this.baseUrl, executionKey, scenarioKey]);
     return writeExecutionEvidenceInOrder(key, () => this.updateExecutionRun(executionKey, scenarioKey, parsed.data));
   }
@@ -354,7 +357,7 @@ export class JiraRestClient {
     const input = ExecutionIssueIdSchema.safeParse(executionId);
     if (!input.success) throw new ExecutionEvidenceError('Koşum kaydının anahtarını kontrol et.');
     const executionKey = await this.executionIssueKey(input.data);
-    const url = `${this.baseUrl}/rest/raven/1.0/api/testexec/${encodeURIComponent(executionKey)}/test`;
+    const url = `${this.baseUrl}${XRAY_API_PATH}/testexec/${encodeURIComponent(executionKey)}/test`;
     const headers = this.jsonHeaders();
     const signal = AbortSignal.timeout(this.cfg.timeoutMs ?? 30_000);
     const tests = new Map<string, string>();
@@ -407,12 +410,38 @@ export class JiraRestClient {
     });
   }
 
-  private async readExecutionRun(
-    url: string,
-    executionKey: string,
-    scenarioKey: string,
-  ): Promise<z.infer<typeof XrayTestRunSchema>> {
-    const response = await this.fetchImpl(url, { headers: this.jsonHeaders() }).catch(() => {
+  async listExecutionStatuses(): Promise<z.infer<typeof ExecutionStatusesSchema>> {
+    if (this.cfg.target !== 'data-center') {
+      throw new ExecutionEvidenceError('Sonuç seçenekleri için Jira Data Center bağlantısı seç.');
+    }
+    const response = await this.fetchImpl(`${this.baseUrl}${XRAY_API_PATH}/settings/teststatuses`, {
+      headers: this.jsonHeaders(),
+    }).catch(() => null);
+    const parsed = XrayStatusesSchema.safeParse(response?.ok ? await response.json().catch(() => null) : null);
+    if (!parsed.success) throw new ExecutionEvidenceError('Sonuç seçenekleri alınamadı.');
+    return [...new Set(parsed.data.map(({ name }) => name))];
+  }
+
+  async getExecutionRunStatus(ids: ExecutionRunIds): Promise<string> {
+    if (this.cfg.target !== 'data-center') {
+      throw new ExecutionEvidenceError('Koşum sonucu için Jira Data Center bağlantısı seç.');
+    }
+    const parsed = ExecutionRunIdsSchema.safeParse(ids);
+    if (!parsed.success) throw new ExecutionEvidenceError('Koşum ve test anahtarlarını kontrol et.');
+    const [executionKey, scenarioKey] = await this.executionRunKeys(parsed.data);
+    const run = await this.readExecutionRun(executionKey, scenarioKey);
+    const status = ExecutionStatusNameSchema.safeParse(run.status);
+    if (!status.success) throw new ExecutionEvidenceError('Mevcut sonuç okunamadı.');
+    return status.data;
+  }
+
+  private executionRunKeys({ executionId, scenarioId }: ExecutionRunIds) {
+    return Promise.all([this.executionIssueKey(executionId), this.executionIssueKey(scenarioId)]);
+  }
+
+  private async readExecutionRun(executionKey: string, scenarioKey: string): Promise<z.infer<typeof XrayTestRunSchema>> {
+    const query = new URLSearchParams({ testExecIssueKey: executionKey, testIssueKey: scenarioKey });
+    const response = await this.fetchImpl(`${this.baseUrl}${XRAY_API_PATH}/testrun?${query}`, { headers: this.jsonHeaders() }).catch(() => {
       throw new ExecutionEvidenceError('Jira’ya ulaşılamadı. Bağlantıyı kontrol edip tekrar dene.');
     });
     const missingRun = 'Bu iki kimlikle koşum bulunamadı. Senaryonun koşuma eklendiğini kontrol et.';
@@ -431,10 +460,7 @@ export class JiraRestClient {
     scenarioKey: string,
     { outcome, screenshots, files, defectKey }: z.output<typeof ExecutionEvidenceInputSchema>,
   ): Promise<ExecutionEvidenceResult> {
-    const endpoint = `${this.baseUrl}/rest/raven/1.0/api/testrun`;
-    const query = new URLSearchParams({ testExecIssueKey: executionKey, testIssueKey: scenarioKey });
-    const url = `${endpoint}?${query}`;
-    const run = await this.readExecutionRun(url, executionKey, scenarioKey);
+    const run = await this.readExecutionRun(executionKey, scenarioKey);
 
     const requestedFiles = [...screenshots, ...files];
     const existingNames = run.evidences?.map(({ fileName }) => fileName) ?? [];
@@ -455,24 +481,25 @@ export class JiraRestClient {
     if (add.reduce((total, file) => total + file.data.length, 0) > MAX_EXECUTION_EVIDENCE_BASE64_CHARS) {
       throw new ExecutionEvidenceError('Kanıtlar çok büyük. Birkaç öğeyi çıkarıp tekrar dene.');
     }
-    const shouldSetStatus = outcome !== 'keep' && outcome !== run.status;
+    const requestedStatus = outcome === 'keep' ? undefined : typeof outcome === 'string' ? outcome : outcome.status;
+    const shouldSetStatus = requestedStatus !== undefined && requestedStatus !== run.status;
     const alreadyLinked = run.defects?.some(({ key }) => key === defectKey) ?? false;
     const shouldLinkDefect = defectKey !== undefined && !alreadyLinked;
     let verifiedRun: typeof run | null = run;
     let writeError: string | undefined;
     if (add.length || shouldSetStatus || shouldLinkDefect) {
-      const saved = await this.fetchImpl(`${endpoint}/${run.id}`, {
+      const saved = await this.fetchImpl(`${this.baseUrl}${XRAY_API_PATH}/testrun/${run.id}`, {
         method: 'PUT',
         headers: this.jsonHeaders(),
         body: JSON.stringify({
-          ...(shouldSetStatus ? { status: outcome } : {}),
+          ...(shouldSetStatus ? { status: requestedStatus } : {}),
           ...(add.length ? { evidences: { add } } : {}),
           ...(shouldLinkDefect ? { defects: { add: [defectKey] } } : {}),
         }),
       }).catch(() => null);
       if (saved && !saved.ok) writeError = `Koşum yazma isteği başarısız oldu (HTTP ${saved.status}).`;
       // Yanıt kaybolmuş olsa da yazma uygulanmış olabilir. Aynı koşumdan tekrar oku.
-      const observed = await this.readExecutionRun(url, executionKey, scenarioKey).catch(() => null);
+      const observed = await this.readExecutionRun(executionKey, scenarioKey).catch(() => null);
       verifiedRun = observed?.id === run.id ? observed : null;
     }
 
@@ -490,7 +517,7 @@ export class JiraRestClient {
     return {
       executionKey, scenarioKey, outcome, evidenceResults,
       ...(defectKey ? { defectResult: { issueKey: defectKey, status: defectStatus } } : {}),
-      ...(outcome !== 'keep' ? { outcomeStatus: verificationStatus(verifiedRun?.status === outcome, verifiedRun !== null) } : {}),
+      ...(requestedStatus !== undefined ? { outcomeStatus: verificationStatus(verifiedRun?.status === requestedStatus, verifiedRun !== null) } : {}),
       ...(writeError ? { writeError } : {}),
     };
   }

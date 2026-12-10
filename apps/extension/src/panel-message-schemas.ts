@@ -1,5 +1,5 @@
 import { JiraTargetSchema, NetworkRequestSchema } from '@qa-copilot/core';
-import { ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, JiraAttachmentInputSchema, JiraIssueKeySchema, JiraIssueLinkInputSchema, JiraSubmissionPayloadSchema, JiraTeamProviderSchema } from '@qa-copilot/jira-kit';
+import { ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionRunIdsSchema, JiraAttachmentInputSchema, JiraIssueKeySchema, JiraIssueLinkInputSchema, JiraSubmissionPayloadSchema, JiraTeamProviderSchema } from '@qa-copilot/jira-kit';
 import { LlmConnectionTargetSchema, LlmRequestIdSchema, LlmTestConnectionRequestSchema } from '@qa-copilot/ui/llm-runtime';
 import { z } from 'zod';
 
@@ -77,6 +77,12 @@ export const PANEL_MESSAGE_SCHEMAS = {
     conn: JiraDataCenterConnectionSchema,
     executionId: ExecutionIssueIdSchema,
   }).strict(),
+  JIRA_LIST_EXECUTION_STATUSES: z.object({
+    type: z.literal('JIRA_LIST_EXECUTION_STATUSES'), conn: JiraDataCenterConnectionSchema,
+  }).strict(),
+  JIRA_GET_EXECUTION_RUN_STATUS: ExecutionRunIdsSchema.extend({
+    type: z.literal('JIRA_GET_EXECUTION_RUN_STATUS'), conn: JiraDataCenterConnectionSchema,
+  }),
   JIRA_LIST_PROJECTS: z
     .object({ type: z.literal('JIRA_LIST_PROJECTS'), conn: JiraConnectionSettingsSchema })
     .strict(),
@@ -180,6 +186,8 @@ export const PANEL_MESSAGE_REJECTION: Partial<Record<PanelMessageType, string>> 
   JIRA_TEST_CONNECTION: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_SAVE_EXECUTION_EVIDENCE: 'Koşum kimliklerini ve kanıtları kontrol et.',
   JIRA_LIST_EXECUTION_TESTS: 'Koşum kaydının anahtarını kontrol et.',
+  JIRA_LIST_EXECUTION_STATUSES: 'Geçersiz Jira bağlantı ayarı.',
+  JIRA_GET_EXECUTION_RUN_STATUS: 'Koşum ve test anahtarlarını kontrol et.',
   JIRA_LIST_PROJECTS: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_LIST_ISSUE_TYPES: 'Geçersiz Jira proje isteği.',
   JIRA_FETCH_CREATEMETA: 'Geçersiz Jira alan isteği.',

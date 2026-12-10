@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { createRequire } from 'node:module';
 import type { EvidenceBundle } from '@qa-copilot/core';
 import { createEvidenceZip, type ExecutionTestsResult } from '@qa-copilot/jira-kit';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppShell } from '../AppShell.js';
@@ -36,6 +36,7 @@ function setup(
   hasPat = true,
   initialBundle: EvidenceBundle | null = null,
   listExecutionTests?: JiraHostBridge['listExecutionTests'],
+  statusBridge?: Pick<JiraHostBridge, 'listExecutionStatuses' | 'getExecutionRunStatus'>,
 ) {
   const captureExecutionScreenshot = vi.fn<NonNullable<HostBridge['captureExecutionScreenshot']>>().mockResolvedValue(captureResult);
   const saveExecutionEvidence = vi.fn<NonNullable<JiraHostBridge['saveExecutionEvidence']>>()
@@ -59,7 +60,7 @@ function setup(
     requestSitePermission,
     loadPreferences: () => ({ ...DEFAULT_UI_PREFERENCES, jiraBaseUrl: 'https://jira.example.test', ...prefs }),
     copyText: vi.fn(), downloadBinary: vi.fn(), savePreferences: vi.fn(),
-    jira: { saveExecutionEvidence, ...(listExecutionTests ? { listExecutionTests } : {}),
+    jira: { saveExecutionEvidence, ...(listExecutionTests ? { listExecutionTests } : {}), ...statusBridge,
       hasSessionPat: vi.fn().mockResolvedValue(hasPat), setSessionPat: vi.fn(), clearSessionPat: vi.fn(),
       testConnection: vi.fn(), fetchCreateMeta: vi.fn(), submitIssue, retryArtifacts: vi.fn() },
   }} />);
@@ -83,7 +84,10 @@ it.each([
 });
 
 it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görüntüyü gönderir', async () => {
-  const { captureExecutionScreenshot, saveExecutionEvidence, startSession } = setup();
+  const { captureExecutionScreenshot, saveExecutionEvidence, startSession } = setup({}, true, null, undefined, {
+    listExecutionStatuses: vi.fn().mockResolvedValue(['FAIL']),
+    getExecutionRunStatus: vi.fn().mockResolvedValue('TODO'),
+  });
   const user = userEvent.setup();
   const finding = screen.getByRole('tab', { name: 'Bulgu kaydı' });
   const execution = screen.getByRole('tab', { name: 'Koşum kanıtı' });
@@ -93,6 +97,7 @@ it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görün
   expect(execution).toHaveFocus();
   await user.type(screen.getByLabelText('Koşum kaydı'), 'qa-10');
   await user.type(screen.getByLabelText('Test kaydı'), 'QA-20');
+  await screen.findByRole('option', { name: 'Başarısız (FAIL)' });
   await user.selectOptions(screen.getByLabelText('Koşum sonucu'), 'FAIL');
   await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
   await user.click(await screen.findByRole('button', { name: 'Gizle veya vurgula' }));
@@ -103,16 +108,17 @@ it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görün
   expect(screen.getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
   await user.click(execution);
   expect(screen.getByLabelText('Koşum kaydı')).toHaveValue('qa-10');
+  await waitFor(() => expect(screen.getByLabelText('Koşum sonucu')).toHaveValue('FAIL'));
   await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
   await waitFor(() => expect(saveExecutionEvidence).toHaveBeenCalledWith({ target: 'data-center', baseUrl: 'https://jira.example.test' }, {
-    executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'FAIL',
+    executionId: 'QA-10', scenarioId: 'QA-20', outcome: { status: 'FAIL' },
     screenshots: [{
       filename: expect.stringMatching(/^qa-evidence-.*\.png$/),
       capturedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       data: editedPng,
     }],
   }));
-  expect(await screen.findByText('QA-10 / QA-20 koşumunda 1 görüntü kayıtlı. Sonuç “Başarısız” olarak kaydedildi.')).toBeVisible();
+  expect(await screen.findByText('QA-10 / QA-20 koşumunda 1 görüntü kayıtlı. Sonuç “Başarısız (FAIL)” olarak kaydedildi.')).toBeVisible();
   expect(startSession).not.toHaveBeenCalled();
   expect(captureExecutionScreenshot).toHaveBeenCalledOnce();
 });
@@ -194,12 +200,59 @@ it('erişim anahtarı yoksa kaydetmeden önce söyler ve Ayarlar’a götürür'
   expect(await screen.findByRole('heading', { name: 'Ayarlar' })).toBeVisible();
 });
 
-it('sonuç seçenekleri Türkçedir, Xray’e PASS/FAIL olarak gider', async () => {
-  setup();
+it('yalnız Xray’den gelen seçenekleri ve seçili koşumun mevcut sonucunu gösterir', async () => {
+  setup({}, true, null, undefined, {
+    listExecutionStatuses: vi.fn().mockResolvedValue(['PASS', 'Blocked/QA']),
+    getExecutionRunStatus: vi.fn().mockResolvedValue('FAIL'),
+  });
   const user = userEvent.setup();
-  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
-  const options = [...(screen.getByLabelText('Koşum sonucu') as HTMLSelectElement).options].map((o) => [o.value, o.text]);
-  expect(options).toEqual([['keep', 'Mevcut sonucu koru'], ['PASS', 'Geçti'], ['FAIL', 'Başarısız']]);
+  await openExecutionWithIds(user);
+  expect(await screen.findByText('Mevcut sonuç “Başarısız (FAIL)”')).toBeVisible();
+  const outcome = screen.getByRole('combobox', { name: 'Koşum sonucu' });
+  const options = within(outcome).getAllByRole('option').map((option) => option.textContent);
+  expect(options).toEqual(['Mevcut sonucu koru', 'Geçti (PASS)', 'Blocked/QA']);
+  expect(outcome).toHaveValue('');
+});
+
+it('statü listesi beklenirken ve alınamadığında mevcut sonucu koruyarak kanıt ekler', async () => {
+  let rejectCatalog!: (error: Error) => void;
+  const { saveExecutionEvidence } = setup({}, true, createSampleEvidenceBundle(), undefined, {
+    listExecutionStatuses: vi.fn().mockImplementation(() => new Promise((_resolve, reject) => { rejectCatalog = reject; })),
+    getExecutionRunStatus: vi.fn().mockResolvedValue('Blocked/QA'),
+  });
+  const user = userEvent.setup();
+  await openExecutionWithIds(user);
+  await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
+  const save = screen.getByRole('button', { name: 'Koşuma kaydet' });
+  expect(await screen.findByText('Mevcut sonuç “Blocked/QA”')).toBeVisible();
+  expect(screen.getByText('Sonuç seçenekleri okunuyor…')).toBeVisible();
+  expect(save).toBeEnabled();
+  await act(async () => { rejectCatalog(new Error('Xray API unavailable')); });
+  expect(screen.getByText('Sonuç seçenekleri alınamadı. Kanıt ekleyebilirsin.')).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Koşum sonucu' })).toBeDisabled();
+  await user.click(save);
+  await waitFor(() => expect(saveExecutionEvidence.mock.calls[0]?.[1]).toMatchObject({ outcome: 'keep' }));
+});
+
+it('test değişince sonuç seçimini temizler ve geç gelen eski statüyü göstermez', async () => {
+  let resolveOld!: (status: string) => void;
+  const getExecutionRunStatus = vi.fn<NonNullable<JiraHostBridge['getExecutionRunStatus']>>()
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+    .mockResolvedValue('FAIL');
+  setup({}, true, null, undefined, {
+    listExecutionStatuses: vi.fn().mockResolvedValue(['PASS', 'Blocked/QA']),
+    getExecutionRunStatus,
+  });
+  const user = userEvent.setup();
+  await openExecutionWithIds(user);
+  await waitFor(() => expect(getExecutionRunStatus).toHaveBeenCalledOnce());
+  const outcome = screen.getByRole('combobox', { name: 'Koşum sonucu' });
+  await user.selectOptions(outcome, 'Blocked/QA');
+  fireEvent.change(screen.getByLabelText('Test kaydı'), { target: { value: 'QA-21' } });
+  expect(outcome).toHaveValue('');
+  expect(await screen.findByText('Mevcut sonuç “Başarısız (FAIL)”')).toBeVisible();
+  await act(async () => { resolveOld('TODO'); });
+  expect(screen.queryByText('Mevcut sonuç “Bekliyor (TODO)”')).not.toBeInTheDocument();
 });
 
 async function openExecutionWithIds(user: ReturnType<typeof userEvent.setup>) {

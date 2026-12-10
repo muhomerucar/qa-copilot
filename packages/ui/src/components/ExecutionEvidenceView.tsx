@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useState, useSyncExternalStore, type FormEve
 import { Camera } from 'lucide-react';
 import { MAX_BUNDLE_SCREENSHOTS, type EvidenceFile } from '@qa-copilot/core';
 import {
-  ExecutionEvidenceError, ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionOutcomeSchema,
-  JiraIssueKeySchema, tryJiraConnectionKey, type ExecutionOutcome, type ExecutionTestsResult, type ExecutionVerification,
+  ExecutionEvidenceError, ExecutionEvidenceInputSchema, ExecutionIssueIdSchema,
+  JiraIssueKeySchema, tryJiraConnectionKey, type ExecutionRunIds, type ExecutionTestsResult, type ExecutionVerification,
 } from '@qa-copilot/jira-kit';
 import { screenshotIssueMessage } from '../capture-hints.js';
 import {
@@ -34,8 +34,10 @@ interface ExecutionEvidenceViewProps {
   onOpenSettings?: () => void;
 }
 
-/** Arayüzdeki Türkçe sonuç adı; Xray'e PASS/FAIL olarak gider. */
-const OUTCOME_LABELS: Record<Exclude<ExecutionOutcome, 'keep'>, string> = { PASS: 'Geçti', FAIL: 'Başarısız' };
+const OUTCOME_LABELS = new Map([
+  ['TODO', 'Bekliyor (TODO)'], ['EXECUTING', 'Sürüyor (EXECUTING)'], ['ABORTED', 'Durduruldu (ABORTED)'],
+  ['PASS', 'Geçti (PASS)'], ['FAIL', 'Başarısız (FAIL)'],
+]);
 const EVIDENCE_STATUS_LABELS: Record<ExecutionVerification, string> = {
   confirmed: 'kayıtlı',
   missing: 'eksik',
@@ -46,7 +48,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
   const fieldsId = useId();
   const [executionId, setExecutionId] = useState('');
   const [scenarioId, setScenarioId] = useState('');
-  const [outcome, setOutcome] = useState<ExecutionOutcome>('keep');
+  const [outcomeSelection, setOutcomeSelection] = useState<{ conn: JiraConnectionSettings; ids: ExecutionRunIds; status: string } | null>(null);
   const [screenshots, setScreenshots] = useState<ExecutionScreenshot[]>([]);
   const [fileSelection, setFileSelection] = useState<{ bundleId: string; zip: boolean; txt: boolean } | null>(null);
   const [defectSelection, setDefectSelection] = useState<{ scope: string; issueKey: string } | null>(null);
@@ -57,6 +59,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState<string[]>([]);
   const [lookup, setLookup] = useState<TestLookup>();
+  const [statusCatalog, setStatusCatalog] = useState<{ scope: { conn: JiraConnectionSettings }; statuses: string[] | null }>();
+  const [runStatus, setRunStatus] = useState<{ conn: JiraConnectionSettings; ids: ExecutionRunIds; status: string | null }>();
   const [runsToCheck, setRunsToCheck] = useState<string[]>([]);
   const editing = screenshots.find((shot) => shot.id === editingId);
   const hasScreenshots = screenshots.length > 0;
@@ -87,7 +91,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
     return () => { alive = false; };
   }, [active, bridge.jira, conn, connectionReady]);
 
-  const canList = active && connectionReady && hasPat === true && Boolean(bridge.jira?.listExecutionTests);
+  const canRead = active && connectionReady && hasPat === true;
+  const canList = canRead && Boolean(bridge.jira?.listExecutionTests);
   useEffect(() => {
     const jira = bridge.jira;
     if (!canList || !lookupId || !jira?.listExecutionTests) return undefined;
@@ -113,6 +118,43 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
     : catalog && !catalog.complete ? 'Liste kısmi. Test anahtarını da girebilirsin.'
     : testPicker?.length === 0 ? 'Bu koşuma henüz test eklenmemiş.' : '';
 
+  const canListStatuses = canRead && Boolean(bridge.jira?.listExecutionStatuses);
+  const statusScope = useMemo(() => canListStatuses ? { conn } : null, [canListStatuses, conn]);
+  useEffect(() => {
+    const jira = bridge.jira;
+    if (!statusScope || !jira?.listExecutionStatuses) return undefined;
+    let alive = true;
+    void jira.listExecutionStatuses(statusScope.conn).then((statuses) => {
+      if (alive) setStatusCatalog({ scope: statusScope, statuses });
+    }).catch(() => {
+      if (alive) setStatusCatalog({ scope: statusScope, statuses: null });
+    });
+    return () => { alive = false; };
+  }, [bridge.jira, statusScope]);
+  const statusOptions = statusCatalog?.scope === statusScope ? statusCatalog.statuses : undefined;
+
+  const runIds = useMemo<ExecutionRunIds | null>(() => lookupId && selectedTestKey
+    ? { executionId: lookupId, scenarioId: selectedTestKey } : null, [lookupId, selectedTestKey]);
+  const canUseRun = runIds !== null && !checkingTests && (!testPicker || selectedTest !== undefined);
+  const canReadRun = canRead && canUseRun && Boolean(bridge.jira?.getExecutionRunStatus);
+  const saving = busy === 'save';
+  useEffect(() => {
+    const jira = bridge.jira;
+    if (!canReadRun || !runIds || !jira?.getExecutionRunStatus || saving) return undefined;
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void jira.getExecutionRunStatus!(conn, runIds).then((status) => {
+        if (alive) setRunStatus({ conn, ids: runIds, status });
+      }).catch(() => {
+        if (alive) setRunStatus({ conn, ids: runIds, status: null });
+      });
+    }, 250);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [bridge.jira, canReadRun, conn, runIds, saving]);
+  const currentStatus = runStatus?.conn === conn && runStatus.ids === runIds ? runStatus.status : undefined;
+  const selectedStatus = outcomeSelection?.conn === conn && outcomeSelection.ids === runIds && statusOptions?.includes(outcomeSelection.status)
+    ? outcomeSelection.status : '';
+
   const connectionKey = tryJiraConnectionKey(conn);
   const defectScope = findingPackage && connectionKey ? jiraTransferKey(findingPackage.sanitized.id, connectionKey) : null;
   const transfer = useSyncExternalStore(transferStore.subscribe,
@@ -120,8 +162,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
   const defectKey = transfer?.status === 'created' || transfer?.status === 'partial' ? transfer.issueKey : undefined;
   const includeDefect = Boolean(defectKey && defectSelection?.scope === defectScope && defectSelection.issueKey === defectKey);
 
-  const canSave = connectionReady && hasPat === true && execution.success && scenario.success
-    && !checkingTests && (!testPicker || selectedTest !== undefined)
+  const canSave = connectionReady && hasPat === true && canUseRun
     && (hasScreenshots || includeZip || includeTxt || includeDefect);
   const needsPermission = permissionNeeded && Boolean(bridge.requestSitePermission);
 
@@ -180,7 +221,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
       const payload = ExecutionEvidenceInputSchema.safeParse({
         executionId,
         scenarioId,
-        outcome,
+        outcome: selectedStatus ? { status: selectedStatus } : 'keep',
         ...(includeDefect ? { defectKey } : {}),
         screenshots: screenshots.map((shot) => ({
           filename: shot.name, capturedOn: shot.capturedOn, data: shot.dataUrl?.slice(PNG_PREFIX.length),
@@ -204,7 +245,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
           label: contentType === 'application/zip' ? 'Bulgu paketi' : 'Okunur özet', status: statusOf(filename),
         })),
       ];
-      const outcomeVerified = evidence.outcome === 'keep' || (result.outcome === evidence.outcome && result.outcomeStatus === 'confirmed');
+      const outcomeVerified = !selectedStatus || (typeof result.outcome === 'object'
+        && result.outcome.status === selectedStatus && result.outcomeStatus === 'confirmed');
       const defectStatus = result.defectResult?.issueKey === evidence.defectKey ? result.defectResult?.status : undefined;
       const defectMessage = evidence.defectKey
         ? defectStatus === 'confirmed' ? `${evidence.defectKey} koşuma bağlandı.`
@@ -226,7 +268,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
         return;
       }
 
-      const status = evidence.outcome === 'keep' ? '' : ` Sonuç “${OUTCOME_LABELS[evidence.outcome]}” olarak kaydedildi.`;
+      const status = selectedStatus ? ` Sonuç “${OUTCOME_LABELS.get(selectedStatus) ?? selectedStatus}” olarak kaydedildi.` : '';
       const recordedItems = [];
       if (evidence.screenshots.length) recordedItems.push(`${evidence.screenshots.length} görüntü`);
       if (includeZip) recordedItems.push('bulgu paketi');
@@ -239,7 +281,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
       setScreenshots([]);
       setFileSelection(null);
       setDefectSelection(null);
-      setOutcome('keep');
+      setOutcomeSelection(null);
     } catch (err) {
       if (attemptedRun === undefined) {
         setError(err instanceof ExecutionEvidenceError ? err.message : 'Kanıt hazırlanamadı. Paketi kontrol et.');
@@ -249,6 +291,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
         markUnconfirmedScreenshots(attemptedRun, screenshots.map(({ name }) => name));
       }
     } finally {
+      if (attemptedRun !== undefined) setRunStatus(undefined);
       setBusy(null);
     }
   }
@@ -320,13 +363,22 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
         <div>
           <label className="qc-label" htmlFor={`${fieldsId}-outcome`}>Koşum sonucu</label>
           <select
-            className="qc-select" id={`${fieldsId}-outcome`} value={outcome}
-            onChange={(event) => setOutcome(ExecutionOutcomeSchema.parse(event.target.value))}
+            className="qc-select" id={`${fieldsId}-outcome`} value={selectedStatus}
+            disabled={!canUseRun || !statusOptions?.length} aria-describedby={`${fieldsId}-outcome-meta`}
+            onChange={(event) => setOutcomeSelection(runIds ? { conn, ids: runIds, status: event.target.value } : null)}
           >
-            <option value="keep">Mevcut sonucu koru</option>
-            <option value="PASS">{OUTCOME_LABELS.PASS}</option>
-            <option value="FAIL">{OUTCOME_LABELS.FAIL}</option>
+            <option value="">Mevcut sonucu koru</option>
+            {statusOptions?.map((status) => <option key={status} value={status}>{OUTCOME_LABELS.get(status) ?? status}</option>)}
           </select>
+          <div id={`${fieldsId}-outcome-meta`} aria-live="polite">
+            {canReadRun && (!saving || currentStatus !== undefined) && <p className="qc-row-meta qc-m-0">
+              {currentStatus === undefined ? 'Koşumun mevcut sonucu okunuyor…'
+                : currentStatus === null ? 'Mevcut sonuç okunamadı.' : `Mevcut sonuç “${OUTCOME_LABELS.get(currentStatus) ?? currentStatus}”`}
+            </p>}
+            {statusScope && !statusOptions?.length && <p className="qc-row-meta qc-m-0">
+              {statusOptions === undefined ? 'Sonuç seçenekleri okunuyor…' : 'Sonuç seçenekleri alınamadı. Kanıt ekleyebilirsin.'}
+            </p>}
+          </div>
         </div>
       </fieldset>
 

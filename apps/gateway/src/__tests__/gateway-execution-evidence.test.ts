@@ -99,3 +99,37 @@ it('Gateway koşumun testlerini yalnız izinli Data Center adresinden okur', asy
   expect(onAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'jira.execution-tests', status: 'ok' }));
   expect(JSON.stringify(onAudit.mock.calls)).not.toMatch(/test-pat|Kupon testi/);
 });
+
+it('Gateway Xray statü kataloğunu ve seçili koşumun sonucunu bağımsız ve izinli adresten okur', async () => {
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([{ name: 'PASS' }, { name: 'Blocked/QA' }]))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ id: 42, testExecKey: 'QA-10', testKey: 'QA-20', status: 'Blocked/QA' }));
+  const onAudit = vi.fn();
+  const app = createGatewayApp({ allowedJiraOrigins: ['https://jira.corp'], fetchImpl, onAudit });
+  const base = { baseUrl: 'https://jira.corp', target: 'data-center' };
+  const ids = { executionId: 'qa-10', scenarioId: 'QA-20' };
+  const send = (path: string, body: object, includePat = true) => app.request(`/api/v1/jira/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(includePat ? { 'X-Jira-Pat': 'test-pat' } : {}) },
+    body: JSON.stringify(body),
+  });
+
+  expect((await send('execution-statuses', { ...base, baseUrl: 'https://other.corp' })).status).toBe(403);
+  expect((await send('execution-statuses', { ...base, target: 'cloud' })).status).toBe(400);
+  expect((await send('execution-run-status', { ...base, ...ids, scenarioId: '../QA-20' })).status).toBe(400);
+  expect((await send('execution-run-status', { ...base, ...ids }, false)).status).toBe(401);
+  expect(fetchImpl).not.toHaveBeenCalled();
+
+  const catalog = await send('execution-statuses', base);
+  expect(catalog.status).toBe(200);
+  expect(await catalog.json()).toEqual(['PASS', 'Blocked/QA']);
+  expect((await send('execution-statuses', base)).status).toBe(502);
+  const current = await send('execution-run-status', { ...base, ...ids });
+  expect(current.status).toBe(200);
+  expect(await current.json()).toBe('Blocked/QA');
+  expect(onAudit.mock.calls.map(([event]) => [event.action, event.status])).toEqual([
+    ['jira.execution-statuses', 'ok'], ['jira.execution-statuses', 'error'], ['jira.execution-run-status', 'ok'],
+  ]);
+  expect(JSON.stringify(onAudit.mock.calls)).not.toMatch(/test-pat|Blocked\/QA|QA-20/);
+});

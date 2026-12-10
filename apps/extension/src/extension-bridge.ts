@@ -21,7 +21,7 @@ import {
   toChromeOriginPattern,
 } from './capture-guard.js';
 import { STORAGE_REDACTION_RULES_KEY } from './bundle-store.js';
-import { ExecutionEvidenceResultSchema, ExecutionTestsResultSchema } from '@qa-copilot/jira-kit';
+import { ExecutionEvidenceResultSchema, ExecutionStatusNameSchema, ExecutionStatusesSchema, ExecutionTestsResultSchema } from '@qa-copilot/jira-kit';
 import { z } from 'zod';
 import type {
   JiraAttachmentInput,
@@ -132,6 +132,14 @@ async function ensureHostOriginPermission(targetUrl: string): Promise<void> {
     }
   } catch {
     // İzin diyaloğu yoksa veya kısıtlıysa doğrudan SW isteğine devam edilir
+  }
+}
+
+async function requireExecutionReadPermission(conn: JiraConnectionSettings): Promise<void> {
+  // Bu bilgiler kendiliğinden yüklenir. İzin penceresi yalnızca kullanıcı eylemiyle açılabilir.
+  const origin = toChromeOriginPattern(conn.gatewayUrl?.trim() || conn.baseUrl);
+  if (origin && chrome.permissions?.contains && !(await chrome.permissions.contains({ origins: [origin] }))) {
+    throw new Error('Koşum bilgilerini okumak için Jira bağlantısı gerekir.');
   }
 }
 
@@ -268,15 +276,25 @@ export function createExtensionHostBridge(): HostBridge {
     },
 
     async listExecutionTests(conn, executionId) {
-      // Liste kendiliğinden yüklenir. İzin penceresi yalnızca kullanıcı eylemiyle açılabilir.
-      const origin = toChromeOriginPattern(conn.gatewayUrl?.trim() || conn.baseUrl);
-      if (origin && chrome.permissions?.contains && !(await chrome.permissions.contains({ origins: [origin] }))) {
-        throw new Error('Testleri okumak için Jira bağlantısı gerekir.');
-      }
+      await requireExecutionReadPermission(conn);
       const result = await sendJiraRpc<unknown>({ type: 'JIRA_LIST_EXECUTION_TESTS', conn, executionId });
       const parsed = ExecutionTestsResultSchema.safeParse(result);
       if (!parsed.success) throw new Error('Koşumdaki testler okunamadı.');
       return parsed.data;
+    },
+
+    async listExecutionStatuses(conn) {
+      await requireExecutionReadPermission(conn);
+      const result = ExecutionStatusesSchema.safeParse(await sendJiraRpc({ type: 'JIRA_LIST_EXECUTION_STATUSES', conn }));
+      if (!result.success) throw new Error('Sonuç seçenekleri alınamadı.');
+      return result.data;
+    },
+
+    async getExecutionRunStatus(conn, ids) {
+      await requireExecutionReadPermission(conn);
+      const result = ExecutionStatusNameSchema.safeParse(await sendJiraRpc({ type: 'JIRA_GET_EXECUTION_RUN_STATUS', conn, ...ids }));
+      if (!result.success) throw new Error('Mevcut sonuç okunamadı.');
+      return result.data;
     },
 
     async searchUsers(conn, opts): Promise<JiraFieldSearchOption[]> {

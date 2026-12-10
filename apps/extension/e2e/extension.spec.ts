@@ -71,7 +71,7 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
     const scenarioId = form.getByLabel('Test kaydı');
     await executionId.fill('QA-100');
     await scenarioId.fill('QA-101');
-    await form.getByLabel('Koşum sonucu').selectOption('PASS');
+    await expect(form.getByLabel('Koşum sonucu')).toBeDisabled();
 
     const capture = form.getByRole('button', { name: 'Ekran görüntüsü al' });
     await capture.click();
@@ -85,7 +85,7 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
     await expect(panel.getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
     await finding.press('End');
     await expect(executionId).toHaveValue('QA-100');
-    await expect(form.getByLabel('Koşum sonucu')).toHaveValue('PASS');
+    await expect(form.getByLabel('Koşum sonucu')).toHaveValue('');
 
     const png = await panel.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -122,6 +122,131 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
   } finally {
     await context.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
+
+test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince kanıt sonucu korur', async ({}, testInfo) => {
+  test.setTimeout(60_000);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-xray-statuses-'));
+  const extensionPath = path.join(temp, 'extension');
+  const jiraOrigin = 'https://xray-status.example.test';
+  const xray = '/rest/raven/1.0/api';
+  const runs = new Map([
+    ['QA-125', { id: 42, status: 'TODO', evidences: [] as Array<{ fileName: string }> }],
+    ['QA-126', { id: 43, status: 'FAIL', evidences: [] as Array<{ fileName: string }> }],
+  ]);
+  const updates: Array<{ id: number; status?: string; evidences: { add: Array<{ filename: string; contentType: string }> } }> = [];
+  let denyCatalog = false;
+  let context: BrowserContext | undefined;
+  try {
+    fs.cpSync(distPath, extensionPath, { recursive: true });
+    const manifestPath = path.join(extensionPath, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { host_permissions?: string[] };
+    fs.writeFileSync(manifestPath, JSON.stringify({
+      ...manifest, host_permissions: [...(manifest.host_permissions ?? []), `${jiraOrigin}/*`],
+    }));
+    context = await launchExtension(path.join(temp, 'profile'), {
+      channel: 'chromium', headless: true,
+      args: [
+        `--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`,
+        '--host-resolver-rules=MAP xray-status.example.test ~NOTFOUND',
+      ],
+    });
+    await context.route(`${jiraOrigin}/**`, (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.pathname === '/rest/api/2/myself') {
+        return route.fulfill({ json: { name: 'tester', displayName: 'Testçi', active: true } });
+      }
+      if (url.pathname === `${xray}/testexec/QA-120/test`) {
+        return route.fulfill({ json: url.searchParams.get('page') === '1' ? [
+          { key: 'QA-125', summary: 'Ödeme testi' }, { key: 'QA-126', summary: 'Kupon testi' },
+        ] : [] });
+      }
+      if (url.pathname === `${xray}/settings/teststatuses` && request.method() === 'GET') {
+        return denyCatalog ? route.fulfill({ status: 403 }) : route.fulfill({ json: [
+          { id: 0, name: 'TODO' }, { id: 1, name: 'PASS' }, { id: 8, name: 'Blocked/QA' },
+        ] });
+      }
+      if (url.pathname === `${xray}/testrun` && request.method() === 'GET') {
+        const testKey = url.searchParams.get('testIssueKey') ?? '';
+        const run = runs.get(testKey);
+        expect(url.searchParams.get('testExecIssueKey')).toBe('QA-120');
+        expect(run).toBeDefined();
+        return route.fulfill({ json: { ...run, testExecKey: 'QA-120', testKey } });
+      }
+      if (request.method() === 'PUT') {
+        const run = [...runs.values()].find(({ id }) => url.pathname === `${xray}/testrun/${id}`)!;
+        expect(run).toBeDefined();
+        const update = request.postDataJSON() as Omit<(typeof updates)[number], 'id'>;
+        updates.push({ ...update, id: run.id });
+        run.status = update.status ?? run.status;
+        run.evidences.push(...update.evidences.add.map(({ filename }) => ({ fileName: filename })));
+        return route.fulfill({ status: 200 });
+      }
+      return route.fulfill({ status: 404 });
+    });
+
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+    const panel = await context.newPage();
+    await panel.goto(`chrome-extension://${new URL(worker.url()).host}/sidepanel.html`);
+    await panel.getByRole('button', { name: 'Örnek vakayla dene' }).click();
+    const settings = panel.getByRole('button', { name: 'Ayarlar', exact: true });
+    await settings.click();
+    await panel.getByRole('button', { name: "Jira'yı bağla" }).click();
+    await panel.getByLabel('Jira adresi').fill(jiraOrigin);
+    await panel.getByLabel('Kişisel Erişim Anahtarı (PAT)', { exact: true }).fill('xray-status-test');
+    await panel.getByRole('button', { name: 'Bağlantıyı test et' }).click();
+    await expect(panel.getByText(/Oturumda aktif/)).toBeVisible();
+    await settings.click();
+
+    const executionTab = panel.getByRole('tab', { name: 'Koşum kanıtı' });
+    await executionTab.click();
+    const form = panel.getByRole('tabpanel', { name: 'Koşum kanıtı' });
+    const picker = form.getByRole('combobox', { name: 'Koşum sonucu' });
+    const txt = form.getByRole('checkbox', { name: 'Okunur özet (.txt)' });
+    const save = form.getByRole('button', { name: 'Koşuma kaydet' });
+    await form.getByLabel('Koşum kaydı').fill('QA-120');
+    const tests = form.getByRole('combobox', { name: 'Test kaydı' });
+    await tests.selectOption('QA-125');
+    await expect(form.getByText('Mevcut sonuç “Bekliyor (TODO)”')).toBeVisible();
+    await expect(picker.getByRole('option')).toHaveText(['Mevcut sonucu koru', 'Bekliyor (TODO)', 'Geçti (PASS)', 'Blocked/QA']);
+    await expect(picker).toHaveValue('');
+    await picker.selectOption('Blocked/QA');
+    await txt.check();
+    await measureExecutionLayout(panel, (width, theme) => panel.screenshot({
+      path: testInfo.outputPath(`xray-statuler-${width}-${theme}.png`), animations: 'disabled', fullPage: true,
+    }));
+    await save.click();
+    await expect(form.getByRole('status')).toContainText('Sonuç “Blocked/QA” olarak kaydedildi.');
+    await expect(form.getByText('Mevcut sonuç “Blocked/QA”')).toBeVisible();
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ id: 42, status: 'Blocked/QA' });
+    expect(runs.get('QA-126')?.status).toBe('FAIL');
+
+    denyCatalog = true;
+    await panel.getByRole('tab', { name: 'Bulgu kaydı' }).click();
+    await executionTab.click();
+    await tests.selectOption('QA-126');
+    await expect(form.getByText('Sonuç seçenekleri alınamadı. Kanıt ekleyebilirsin.')).toBeVisible();
+    await expect(form.getByText('Mevcut sonuç “Başarısız (FAIL)”')).toBeVisible();
+    await expect(picker.getByRole('option')).toHaveText(['Mevcut sonucu koru']);
+    await expect(picker).toBeDisabled();
+    await txt.check();
+    await measureExecutionLayout(panel, (width, theme) => panel.screenshot({
+      path: testInfo.outputPath(`xray-statuler-yedek-${width}-${theme}.png`), animations: 'disabled', fullPage: true,
+    }));
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(form.getByRole('status')).toContainText('QA-120 / QA-126 koşumunda okunur özet kayıtlı.');
+    await expect(form.getByText('Mevcut sonuç “Başarısız (FAIL)”')).toBeVisible();
+    expect(updates).toHaveLength(2);
+    expect(updates[1]).toMatchObject({ id: 43, evidences: { add: [{ contentType: 'text/plain' }] } });
+    expect(updates[1]).not.toHaveProperty('status');
+    expect(runs.get('QA-126')?.status).toBe('FAIL');
+  } finally {
+    await context?.close();
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 });
 

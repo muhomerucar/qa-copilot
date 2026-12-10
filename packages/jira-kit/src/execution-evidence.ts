@@ -7,6 +7,16 @@ export const ExecutionIssueIdSchema = z.string().trim().max(255).toUpperCase().p
   z.union([JiraIssueKeySchema, z.string().regex(/^[1-9]\d{0,31}$/)]),
 );
 
+export const ExecutionRunIdsSchema = z.object({
+  executionId: ExecutionIssueIdSchema,
+  scenarioId: ExecutionIssueIdSchema,
+}).strict();
+export type ExecutionRunIds = z.infer<typeof ExecutionRunIdsSchema>;
+
+// Xray Data Center özel Test Run statüsü adlarında bu karakterlere izin verir.
+export const ExecutionStatusNameSchema = z.string().regex(/^[a-zA-Z0-9_/]{2,18}$/);
+export const ExecutionStatusesSchema = z.array(ExecutionStatusNameSchema).min(1).max(1000);
+
 export const MAX_EXECUTION_EVIDENCE_BASE64_CHARS = 20 * 1024 * 1024;
 export const MAX_EXECUTION_EVIDENCE_TEXT_BYTES = 256 * 1024;
 export const MAX_EXECUTION_TESTS = 2_000;
@@ -20,7 +30,11 @@ const evidencePrefixes = {
   'application/zip': 'qa-copilot-paket',
   'text/plain': 'qa-copilot-ozet',
 };
-export const ExecutionOutcomeSchema = z.enum(['keep', 'PASS', 'FAIL']);
+export const ExecutionOutcomeSchema = z.union([
+  z.enum(['keep', 'PASS', 'FAIL']),
+  // Özel bir Xray statüsü 'keep' adını taşısa bile seçim ayrı bir değer olarak kalır.
+  z.object({ status: ExecutionStatusNameSchema }).strict(),
+]);
 export type ExecutionOutcome = z.infer<typeof ExecutionOutcomeSchema>;
 
 export const ExecutionTestsResultSchema = z.object({
@@ -63,9 +77,7 @@ const ExecutionEvidenceFileSchema = z.object({
 });
 export type ExecutionEvidenceFile = z.infer<typeof ExecutionEvidenceFileSchema>;
 
-export const ExecutionEvidenceInputSchema = z.object({
-  executionId: ExecutionIssueIdSchema,
-  scenarioId: ExecutionIssueIdSchema,
+export const ExecutionEvidenceInputSchema = ExecutionRunIdsSchema.extend({
   outcome: ExecutionOutcomeSchema,
   defectKey: JiraIssueKeySchema.optional(),
   screenshots: z.array(z.object({

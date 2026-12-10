@@ -34,6 +34,8 @@ import {
 import { redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
 import {
   ExecutionEvidenceResultSchema,
+  ExecutionStatusNameSchema,
+  ExecutionStatusesSchema,
   ExecutionTestsResultSchema,
   JiraCreateMetaSnapshotSchema,
   JiraFieldSearchOptionsSchema,
@@ -1155,6 +1157,31 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
             return result.data;
           }
           return makeJiraClient(msg.conn, pat).listExecutionTests(msg.executionId);
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_LIST_EXECUTION_STATUSES': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const { baseUrl, target, gatewayUrl } = msg.conn;
+          if (!gatewayUrl?.trim()) return makeJiraClient(msg.conn, pat).listExecutionStatuses();
+          const raw = await callGatewayOrThrow(gatewayUrl.trim(), '/api/v1/jira/execution-statuses', pat, { baseUrl, target });
+          const result = ExecutionStatusesSchema.safeParse(raw);
+          if (!result.success) throw new Error('Sonuç seçenekleri alınamadı.');
+          return result.data;
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_GET_EXECUTION_RUN_STATUS': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const { baseUrl, target, gatewayUrl } = msg.conn;
+          const ids = { executionId: msg.executionId, scenarioId: msg.scenarioId };
+          if (!gatewayUrl?.trim()) return makeJiraClient(msg.conn, pat).getExecutionRunStatus(ids);
+          const raw = await callGatewayOrThrow(gatewayUrl.trim(), '/api/v1/jira/execution-run-status', pat, { baseUrl, target, ...ids });
+          const result = ExecutionStatusNameSchema.safeParse(raw);
+          if (!result.success) throw new Error('Mevcut sonuç okunamadı.');
+          return result.data;
         });
         sendResponse(res);
         return;

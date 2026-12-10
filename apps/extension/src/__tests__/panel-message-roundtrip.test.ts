@@ -73,8 +73,10 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
         }),
       () => jira.retryArtifacts(conn, 'QA-12', [attachment], [link]),
       () => jira.listExecutionTests!({ ...conn, target: 'data-center' }, 'QA-12'),
+      () => jira.listExecutionStatuses!({ ...conn, target: 'data-center' }),
+      () => jira.getExecutionRunStatus!({ ...conn, target: 'data-center' }, { executionId: 'QA-12', scenarioId: 'QA-13' }),
       () => jira.saveExecutionEvidence!({ ...conn, target: 'data-center' }, {
-        executionId: 'QA-12', scenarioId: 'QA-13', outcome: 'FAIL',
+        executionId: 'QA-12', scenarioId: 'QA-13', outcome: { status: 'Blocked/QA' },
         screenshots: [{ filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', capturedOn: '2026-12-08', data: PNG.split(',')[1]! }],
         files: [{
           filename: 'qa-evidence-12345678-1234-1234-1234-123456789015.zip',
@@ -163,5 +165,19 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
     });
     expect(validateIncomingMessage({ ...message, executionId: '../QA-12' }, PANEL, RUNTIME).ok).toBe(false);
     expect(validateIncomingMessage(message, { ...PANEL, url: 'https://shop.example.test' }, RUNTIME).ok).toBe(false);
+  });
+
+  it('statü okumasında Data Center bağlantısı, güvenli kimlikler ve panel göndereni gerekir', () => {
+    const conn = { target: 'data-center', baseUrl: 'https://jira.example.test' };
+    const catalog = { type: 'JIRA_LIST_EXECUTION_STATUSES', conn };
+    const run = { type: 'JIRA_GET_EXECUTION_RUN_STATUS', conn, executionId: 'qa-12', scenarioId: '10013' };
+    expect(validateIncomingMessage(catalog, PANEL, RUNTIME)).toEqual({ ok: true, msg: catalog });
+    expect(validateIncomingMessage(run, PANEL, RUNTIME)).toEqual({ ok: true, msg: { ...run, executionId: 'QA-12' } });
+    expect(validateIncomingMessage({ ...run, scenarioId: '../QA-13' }, PANEL, RUNTIME).ok).toBe(false);
+    expect(validateIncomingMessage({ ...catalog, conn: { ...conn, target: 'cloud' } }, PANEL, RUNTIME).ok).toBe(false);
+    for (const message of [catalog, run]) {
+      expect(validateIncomingMessage({ ...message, pat: 'ek-alan' }, PANEL, RUNTIME).ok).toBe(false);
+      expect(validateIncomingMessage(message, { ...PANEL, url: 'https://shop.example.test' }, RUNTIME).ok).toBe(false);
+    }
   });
 });

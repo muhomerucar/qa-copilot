@@ -6,6 +6,9 @@ import {
   ExecutionEvidenceError,
   ExecutionEvidenceInputSchema,
   ExecutionIssueIdSchema,
+  ExecutionRunIdsSchema,
+  ExecutionStatusNameSchema,
+  ExecutionStatusesSchema,
   JiraAttachmentInputSchema,
   JiraFieldSearchOptionsSchema,
   JiraHttpError,
@@ -70,6 +73,7 @@ const ExecutionEvidenceBodySchema = DataCenterJiraBodySchema.extend({
   payload: ExecutionEvidenceInputSchema,
 });
 const ExecutionTestsBodySchema = DataCenterJiraBodySchema.extend({ executionId: ExecutionIssueIdSchema });
+const ExecutionRunStatusBodySchema = DataCenterJiraBodySchema.extend(ExecutionRunIdsSchema.shape);
 
 const SearchUsersBodySchema = BaseJiraBodySchema.extend({
   query: z.string().max(120).default(''),
@@ -454,7 +458,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     }
   });
 
-  function registerSearchRoute<
+  function registerJiraReadRoute<
     TSchema extends z.ZodType<z.infer<typeof BaseJiraBodySchema>, z.ZodTypeDef, unknown>,
   >(
     path: string,
@@ -465,6 +469,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
       client: JiraRestClient,
       data: z.infer<TSchema>,
     ) => Promise<unknown>,
+    resultSchema: z.ZodType<unknown> = JiraFieldSearchOptionsSchema,
   ) {
     app.post(path, async (c) => {
       const started = Date.now();
@@ -482,7 +487,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
 
       try {
         const client = makeClient(check.normalizedBaseUrl, parsed.data.target, pat, parsed.data.email);
-        const result = JiraFieldSearchOptionsSchema.parse(await runner(client, parsed.data));
+        const result = resultSchema.parse(await runner(client, parsed.data));
         audit({
           timestamp: new Date().toISOString(),
           action,
@@ -505,7 +510,25 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     });
   }
 
-  registerSearchRoute(
+  registerJiraReadRoute(
+    '/api/v1/jira/execution-statuses',
+    'jira.execution-statuses',
+    DataCenterJiraBodySchema,
+    'Sonuç seçenekleri alınamadı.',
+    (client) => client.listExecutionStatuses(),
+    ExecutionStatusesSchema,
+  );
+
+  registerJiraReadRoute(
+    '/api/v1/jira/execution-run-status',
+    'jira.execution-run-status',
+    ExecutionRunStatusBodySchema,
+    'Mevcut sonuç okunamadı.',
+    (client, { executionId, scenarioId }) => client.getExecutionRunStatus({ executionId, scenarioId }),
+    ExecutionStatusNameSchema,
+  );
+
+  registerJiraReadRoute(
     '/api/v1/jira/search-users',
     'jira.search-users',
     SearchUsersBodySchema,
@@ -520,7 +543,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
       }),
   );
 
-  registerSearchRoute(
+  registerJiraReadRoute(
     '/api/v1/jira/search-epics',
     'jira.search-epics',
     SearchEpicsBodySchema,
@@ -536,7 +559,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
       }),
   );
 
-  registerSearchRoute(
+  registerJiraReadRoute(
     '/api/v1/jira/search-issues',
     'jira.search-issues',
     SearchIssuesBodySchema,
@@ -549,7 +572,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
       }),
   );
 
-  registerSearchRoute(
+  registerJiraReadRoute(
     '/api/v1/jira/search-teams',
     'jira.search-teams',
     SearchTeamsBodySchema,
@@ -562,7 +585,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
       }),
   );
 
-  registerSearchRoute(
+  registerJiraReadRoute(
     '/api/v1/jira/field-autocomplete',
     'jira.field-autocomplete',
     FieldAutoCompleteBodySchema,

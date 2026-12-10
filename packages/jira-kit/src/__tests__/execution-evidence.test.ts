@@ -343,3 +343,49 @@ describe('Xray koşumundaki testler ve bağlı bulgu', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 });
+
+describe('Xray koşum statüleri', () => {
+  it('sunucu kataloğundan yalnız statü adlarını özgün yazımı ve sırasıyla alır', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([
+      { id: 1, name: 'PASS', color: '#008000' },
+      { id: 8, name: 'Blocked/QA', description: 'Ortam bekleniyor' },
+      { id: 9, name: 'keep' },
+      { id: 8, name: 'Blocked/QA' },
+    ]));
+    await expect(client(fetchImpl).listExecutionStatuses()).resolves.toEqual(['PASS', 'Blocked/QA', 'keep']);
+    expect(fetchImpl).toHaveBeenCalledWith('https://jira.example.test/jira/rest/raven/1.0/api/settings/teststatuses',
+      expect.objectContaining({ redirect: 'manual', headers: expect.objectContaining({ Accept: 'application/json' }) }));
+  });
+
+  it.each([new Response(null, { status: 403 }), Response.json([{ name: 'Ayrı satır\n' }]), Response.json([])])(
+    'okunamayan veya geçersiz katalogdan statü üretmez', async (response) => {
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(response);
+      await expect(client(fetchImpl).listExecutionStatuses()).rejects.toThrow('Sonuç seçenekleri alınamadı');
+    },
+  );
+
+  it('seçili koşumun statüsünü katalogdan bağımsız okur ve farklı Test Run yanıtını reddeder', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ key: 'QA-10' }))
+      .mockResolvedValueOnce(Response.json({ ...run, status: 'Blocked/QA' }))
+      .mockResolvedValueOnce(Response.json({ ...run, testKey: 'QA-21', status: 'FAIL' }));
+    const jira = client(fetchImpl);
+    await expect(jira.getExecutionRunStatus({ executionId: '10010', scenarioId: 'qa-20' })).resolves.toBe('Blocked/QA');
+    await expect(jira.getExecutionRunStatus({ executionId: 'QA-10', scenarioId: 'QA-20' })).rejects.toThrow('koşum bulunamadı');
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      'https://jira.example.test/jira/rest/api/2/issue/10010?fields=key',
+      ...Array(2).fill('https://jira.example.test/jira/rest/raven/1.0/api/testrun?testExecIssueKey=QA-10&testIssueKey=QA-20'),
+    ]);
+  });
+
+  it.each(['Blocked/QA', 'keep'])('özel %s statüsünü olduğu gibi yazar ve geri okur', async (status) => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(run))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ ...run, status, evidences: [{ fileName: shot.filename }] }));
+    await expect(client(fetchImpl).saveExecutionEvidence({ ...input, outcome: { status } })).resolves.toMatchObject({
+      outcome: { status }, outcomeStatus: 'confirmed',
+    });
+    expect(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string)).toMatchObject({ status });
+  });
+});

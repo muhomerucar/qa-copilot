@@ -13,6 +13,7 @@ import type {
   DraftTone,
   ExecutionEvidenceInput,
   ExecutionEvidenceResult,
+  ExecutionRunIds,
   ExecutionTestsResult,
   JiraAttachmentInput,
   JiraCreateMetaSnapshot,
@@ -118,6 +119,8 @@ export interface JiraHostBridge {
   ): Promise<JiraSubmissionResult>;
   saveExecutionEvidence?(conn: JiraConnectionSettings, payload: ExecutionEvidenceInput): Promise<ExecutionEvidenceResult>;
   listExecutionTests?(conn: JiraConnectionSettings, executionId: string): Promise<ExecutionTestsResult>;
+  listExecutionStatuses?(conn: JiraConnectionSettings): Promise<string[]>;
+  getExecutionRunStatus?(conn: JiraConnectionSettings, ids: ExecutionRunIds): Promise<string>;
   searchUsers?(
     conn: JiraConnectionSettings,
     opts: {

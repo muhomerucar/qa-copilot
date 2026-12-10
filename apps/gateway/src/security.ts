@@ -75,6 +75,8 @@ export interface GatewayAuditEvent {
     | 'jira.retry-artifacts'
     | 'jira.execution-evidence'
     | 'jira.execution-tests'
+    | 'jira.execution-statuses'
+    | 'jira.execution-run-status'
     | 'jira.search-users'
     | 'jira.search-epics'
     | 'jira.search-issues'
