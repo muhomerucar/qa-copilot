@@ -431,3 +431,11 @@ Kullanıcının yeni sürüm için verdiği maddeler. Sürüm notu: [docs/surum-
 - Jira ayarı sadeleşti: "Bulgu ekranında Jira aktarımını göster" anahtarı kalktı; Ayarlar'da Jira bağlantısı kartı her zaman görünür, adres girilince aktarım açılır (`6974c2a`). Adresi olmayan, yalnızca Wiki kopyalayan kullanıcı artık adres girmeli (sürüm notuna yazılacak).
 - Performans kanıtı (docs/15): kayıt sırasında yavaş istek, adım beklemesi ve sayfa ölçümü (LCP, CLS, INP); Yakala'da Performans satırı, rapor/Jira bölümü, hata yokken "Performans" türü önerisi, ekip eşiği (`capture.performance`), web panelinde HAR'dan yavaş istekler. AI istemi 1.4.0: yalnızca seçiliyse en fazla 5 dereceli satır (`46b7895`, `16beaa0`, `5604e9a`).
 - Karar (10 Aralık 2026, kullanıcı): lint kapısı eklenmez. typescript-eslint ve eslint-plugin-react-hooks güncel sürümlerde BlueOak-1.0.0 lisanslı `minimatch` 11 çekiyor; lisans listesi genişletilmedi. Yakalanmayan Promise ve konsol hataları e2e korumalarıyla (`apps/web/e2e/test.ts`, `apps/extension/e2e/launch.ts`) yakalanır.
+
+## v0.4.5 kapsamı (10 Aralık 2026)
+
+- Xray koşum kanıtı (PR #1, katkıcı; `a6f1926`): eklentide **Koşum kanıtı** sekmesi; etkin sekmeden ekran görüntüsü, Gizle/Vurgula, mevcut Xray Data Center koşumuna kanıt ekleme ve isteğe bağlı Geçti/Başarısız. Sekmeler yalnız Jira DC adresi varken görünür. Ağ geçidinde `POST /api/v1/jira/execution-evidence`.
+- Jira aktarım ekranı ilk kullanımda yüklenir; bütçe `js` açılış JS'ini, yeni `jsTotal` (≤ 700 KB) tüm Side Panel JS'ini sayar.
+- Tasarım denetimi ve uyumluluk analizi (docs/16, `eceb3ce`): Türkçe etiketler, erişim anahtarı yokken önceden uyarı, BlurModal `willReadFrequently` (Hatalar listesine uyarı düşüyordu), koşum e2e testi `launchExtension` korumasında.
+- Pages: web demosu `main`'de CI yeşil bitince otomatik yayınlanır (`38fb52a`, `39d742f`).
+- Açık: gerçek Xray Data Center'da canlı doğrulama (docs/16 §3).
