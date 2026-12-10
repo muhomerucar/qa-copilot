@@ -1,11 +1,14 @@
 name: Web paneli — GitHub Pages
 
 # Web paneli (apps/web) statik bir sitedir; tüm işlem tarayıcıda yapılır (veri sunucuya gitmez).
-# Yayın adresi: https://<kullanıcı>.github.io/<depo>/  (Ayarlar -> Pages -> Source: GitHub Actions olmalı)
-# Pages depo ayarlarında etkinleştirilene kadar YALNIZCA elle tetiklenir (aksi halde her push kırmızı koşu üretir).
-# Etkinleştirince otomatik yayın için şu tetikleyiciyi geri ekle:
-#   push: { branches: [main], paths: ['apps/web/**', 'packages/**', '.github/workflows/pages.yml'] }
+# Yayın adresi: https://<kullanıcı>.github.io/<depo>/  (Ayarlar -> Pages -> Source: GitHub Actions)
+# Otomatik yayın: main'deki CI koşusu başarıyla bitince, CI'ın test ettiği commit yayınlanır (kapılardan geçmeyen kod demoya çıkmaz).
+# Elle yayın: Actions -> bu iş akışı -> Run workflow.
 on:
+  workflow_run:
+    workflows: ['CI — Quality, License & Security Gates']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +23,10 @@ concurrency:
 jobs:
   deploy:
     name: Derle ve yayınla
+    # PR'lar ve başarısız CI yayın tetiklemez; elle tetikleme her zaman çalışır
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -27,6 +34,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          # CI'ın test ettiği commit (elle tetiklemede seçilen dal)
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
