@@ -1,0 +1,46 @@
+name: Belgeler — Sürüm bilgisi ve sır taraması
+
+# Belge değişikliğinde çalışan kısa kontrol. Yalnızca belge değişen push'ta ci.yml ve Pages çalışmaz.
+# Buradaki yollar ci.yml'deki "!" ile hariç tutulan yollarla aynı kalmalıdır.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/*.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.claude/skills'
+      - '!DESIGN.md'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/*.md'
+      - 'docs/**'
+      - '.agents/**'
+      - '.claude/skills'
+      - '!DESIGN.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Sürüm bilgisi ve sır taraması
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Verify version info (README, guide, release notes)
+        run: node scripts/check-release.mjs
+
+      - name: Secret scan with Gitleaks (MIT CLI — Public & Private uyumlu)
+        run: |
+          GITLEAKS_VERSION="8.24.2"
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --no-git --verbose

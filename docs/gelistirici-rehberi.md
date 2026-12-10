@@ -63,7 +63,7 @@ docker run --rm -p 127.0.0.1:8787:8787 -e JIRA_ALLOWED_ORIGINS="https://jira.exa
 
 ## Kalite, güvenlik ve eval kapıları
 
-Her değişiklik aşağıdaki 8 otomatik kapıdan geçer (GitHub Actions CI ile de doğrulanır; CI ayrıca gateway duman testini ve Docker build + konteyner duman testini koşar):
+Her kod değişikliği aşağıdaki 8 otomatik kapıdan geçer (GitHub Actions CI ile de doğrulanır; yalnızca belge değişen push'ta kısa `docs.yml` kontrolü çalışır; CI ayrıca gateway duman testini ve Docker build + konteyner duman testini koşar):
 
 | Komut | Ne Doğrular? |
 | :--- | :--- |

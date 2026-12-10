@@ -1,13 +1,34 @@
 name: CI — Quality, License & Security Gates
 
+# Yalnızca belge değişen push burada çalışmaz; onu docs.yml denetler. Pages yayını da bu koşuya bağlıdır.
+# DESIGN.md bilerek dahildir: design-tokens.test.ts oradaki renk tablosunu okur.
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!.agents/**'
+      - '!.claude/skills'
+      - 'DESIGN.md'
   pull_request:
     branches: [main]
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!.agents/**'
+      - '!.claude/skills'
+      - 'DESIGN.md'
 
 permissions:
   contents: read
+
+# Yeni push gelince aynı dalın eski koşusu iptal edilir
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
