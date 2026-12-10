@@ -214,7 +214,7 @@ it('yalnız Xray’den gelen seçenekleri ve seçili koşumun mevcut sonucunu g�
   expect(outcome).toHaveValue('');
 });
 
-it('statü listesi beklenirken ve alınamadığında mevcut sonucu koruyarak kanıt ekler', async () => {
+it('statü listesi beklenirken sonuç kapalıdır, alınamazsa Geçti ve Başarısız seçilebilir', async () => {
   let rejectCatalog!: (error: Error) => void;
   const { saveExecutionEvidence } = setup({}, true, createSampleEvidenceBundle(), undefined, {
     listExecutionStatuses: vi.fn().mockImplementation(() => new Promise((_resolve, reject) => { rejectCatalog = reject; })),
@@ -224,14 +224,33 @@ it('statü listesi beklenirken ve alınamadığında mevcut sonucu koruyarak kan
   await openExecutionWithIds(user);
   await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
   const save = screen.getByRole('button', { name: 'Koşuma kaydet' });
+  const outcome = screen.getByRole('combobox', { name: 'Koşum sonucu' });
   expect(await screen.findByText('Mevcut sonuç “Blocked/QA”')).toBeVisible();
   expect(screen.getByText('Sonuç seçenekleri okunuyor…')).toBeVisible();
+  expect(outcome).toBeDisabled();
   expect(save).toBeEnabled();
   await act(async () => { rejectCatalog(new Error('Xray API unavailable')); });
-  expect(screen.getByText('Sonuç seçenekleri alınamadı. Kanıt ekleyebilirsin.')).toBeVisible();
-  expect(screen.getByRole('combobox', { name: 'Koşum sonucu' })).toBeDisabled();
+  expect(screen.getByText('Sonuç listesi alınamadı. Temel sonuçları seçebilirsin.')).toBeVisible();
+  expect(within(outcome).getAllByRole('option').map((option) => option.textContent))
+    .toEqual(['Mevcut sonucu koru', 'Geçti (PASS)', 'Başarısız (FAIL)']);
+  expect(outcome).toHaveValue('');
   await user.click(save);
   await waitFor(() => expect(saveExecutionEvidence.mock.calls[0]?.[1]).toMatchObject({ outcome: 'keep' }));
+});
+
+it('liste alınamadığında seçilen sonucu eski ağ geçidinin de tanıdığı biçimde kaydeder', async () => {
+  const { saveExecutionEvidence } = setup({}, true, createSampleEvidenceBundle(), undefined, {
+    listExecutionStatuses: vi.fn().mockRejectedValue(new Error('HTTP 404')),
+    getExecutionRunStatus: vi.fn().mockResolvedValue('TODO'),
+  });
+  const user = userEvent.setup();
+  await openExecutionWithIds(user);
+  await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
+  await screen.findByRole('option', { name: 'Başarısız (FAIL)' });
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Koşum sonucu' }), 'FAIL');
+  await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
+  await waitFor(() => expect(saveExecutionEvidence.mock.calls[0]?.[1]).toMatchObject({ outcome: 'FAIL' }));
+  expect(await screen.findByText(/Sonuç “Başarısız \(FAIL\)” olarak kaydedildi/)).toBeVisible();
 });
 
 it('test değişince sonuç seçimini temizler ve geç gelen eski statüyü göstermez', async () => {

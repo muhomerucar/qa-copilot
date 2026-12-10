@@ -38,6 +38,8 @@ const OUTCOME_LABELS = new Map([
   ['TODO', 'Bekliyor (TODO)'], ['EXECUTING', 'Sürüyor (EXECUTING)'], ['ABORTED', 'Durduruldu (ABORTED)'],
   ['PASS', 'Geçti (PASS)'], ['FAIL', 'Başarısız (FAIL)'],
 ]);
+/** Xray'in her kurulumda bulunan sonuçları. Sonuç listesi okunamadığında sunulur. */
+const FALLBACK_STATUSES = ['PASS', 'FAIL'];
 const EVIDENCE_STATUS_LABELS: Record<ExecutionVerification, string> = {
   confirmed: 'kayıtlı',
   missing: 'eksik',
@@ -131,7 +133,9 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
     });
     return () => { alive = false; };
   }, [bridge.jira, statusScope]);
-  const statusOptions = statusCatalog?.scope === statusScope ? statusCatalog.statuses : undefined;
+  const loadedStatuses = statusCatalog?.scope === statusScope ? statusCatalog.statuses : undefined;
+  const statusesUnavailable = loadedStatuses === null;
+  const statusOptions = statusesUnavailable ? FALLBACK_STATUSES : loadedStatuses;
 
   const runIds = useMemo<ExecutionRunIds | null>(() => lookupId && selectedTestKey
     ? { executionId: lookupId, scenarioId: selectedTestKey } : null, [lookupId, selectedTestKey]);
@@ -221,7 +225,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
       const payload = ExecutionEvidenceInputSchema.safeParse({
         executionId,
         scenarioId,
-        outcome: selectedStatus ? { status: selectedStatus } : 'keep',
+        // Sonuç listesini sunmayan eski ağ geçidi yalnızca düz PASS/FAIL değerini kabul eder.
+        outcome: !selectedStatus ? 'keep' : statusesUnavailable ? selectedStatus : { status: selectedStatus },
         ...(includeDefect ? { defectKey } : {}),
         screenshots: screenshots.map((shot) => ({
           filename: shot.name, capturedOn: shot.capturedOn, data: shot.dataUrl?.slice(PNG_PREFIX.length),
@@ -245,8 +250,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
           label: contentType === 'application/zip' ? 'Bulgu paketi' : 'Okunur özet', status: statusOf(filename),
         })),
       ];
-      const outcomeVerified = !selectedStatus || (typeof result.outcome === 'object'
-        && result.outcome.status === selectedStatus && result.outcomeStatus === 'confirmed');
+      const savedStatus = typeof result.outcome === 'object' ? result.outcome.status : result.outcome;
+      const outcomeVerified = !selectedStatus || (savedStatus === selectedStatus && result.outcomeStatus === 'confirmed');
       const defectStatus = result.defectResult?.issueKey === evidence.defectKey ? result.defectResult?.status : undefined;
       const defectMessage = evidence.defectKey
         ? defectStatus === 'confirmed' ? `${evidence.defectKey} koşuma bağlandı.`
@@ -375,8 +380,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
               {currentStatus === undefined ? 'Koşumun mevcut sonucu okunuyor…'
                 : currentStatus === null ? 'Mevcut sonuç okunamadı.' : `Mevcut sonuç “${OUTCOME_LABELS.get(currentStatus) ?? currentStatus}”`}
             </p>}
-            {statusScope && !statusOptions?.length && <p className="qc-row-meta qc-m-0">
-              {statusOptions === undefined ? 'Sonuç seçenekleri okunuyor…' : 'Sonuç seçenekleri alınamadı. Kanıt ekleyebilirsin.'}
+            {statusScope && !loadedStatuses && <p className="qc-row-meta qc-m-0">
+              {statusesUnavailable ? 'Sonuç listesi alınamadı. Temel sonuçları seçebilirsin.' : 'Sonuç seçenekleri okunuyor…'}
             </p>}
           </div>
         </div>

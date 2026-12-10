@@ -125,7 +125,7 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
   }
 });
 
-test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince kanıt sonucu korur', async ({}, testInfo) => {
+test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçti ve Başarısız seçilebilir', async ({}, testInfo) => {
   test.setTimeout(60_000);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-xray-statuses-'));
   const extensionPath = path.join(temp, 'extension');
@@ -228,10 +228,10 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince kanı
     await panel.getByRole('tab', { name: 'Bulgu kaydı' }).click();
     await executionTab.click();
     await tests.selectOption('QA-126');
-    await expect(form.getByText('Sonuç seçenekleri alınamadı. Kanıt ekleyebilirsin.')).toBeVisible();
+    await expect(form.getByText('Sonuç listesi alınamadı. Temel sonuçları seçebilirsin.')).toBeVisible();
     await expect(form.getByText('Mevcut sonuç “Başarısız (FAIL)”')).toBeVisible();
-    await expect(picker.getByRole('option')).toHaveText(['Mevcut sonucu koru']);
-    await expect(picker).toBeDisabled();
+    await expect(picker.getByRole('option')).toHaveText(['Mevcut sonucu koru', 'Geçti (PASS)', 'Başarısız (FAIL)']);
+    await expect(picker).toHaveValue('');
     await txt.check();
     await measureExecutionLayout(panel, (width, theme) => panel.screenshot({
       path: testInfo.outputPath(`xray-statuler-yedek-${width}-${theme}.png`), animations: 'disabled', fullPage: true,
@@ -244,6 +244,14 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince kanı
     expect(updates[1]).toMatchObject({ id: 43, evidences: { add: [{ contentType: 'text/plain' }] } });
     expect(updates[1]).not.toHaveProperty('status');
     expect(runs.get('QA-126')?.status).toBe('FAIL');
+
+    await picker.selectOption('PASS');
+    await form.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' }).check();
+    await save.click();
+    await expect(form.getByRole('status')).toContainText('Sonuç “Geçti (PASS)” olarak kaydedildi.');
+    expect(updates).toHaveLength(3);
+    expect(updates[2]).toMatchObject({ id: 43, status: 'PASS', evidences: { add: [{ contentType: 'application/zip' }] } });
+    expect(runs.get('QA-126')?.status).toBe('PASS');
   } finally {
     await context?.close();
     fs.rmSync(temp, { recursive: true, force: true });
