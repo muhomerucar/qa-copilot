@@ -439,3 +439,12 @@ Kullanıcının yeni sürüm için verdiği maddeler. Sürüm notu: [docs/surum-
 - Tasarım denetimi ve uyumluluk analizi (docs/16, `eceb3ce`): Türkçe etiketler, erişim anahtarı yokken önceden uyarı, BlurModal `willReadFrequently` (Hatalar listesine uyarı düşüyordu), koşum e2e testi `launchExtension` korumasında.
 - Pages: web demosu `main`'de CI yeşil bitince otomatik yayınlanır (`38fb52a`, `39d742f`).
 - Açık: gerçek Xray Data Center'da canlı doğrulama (docs/16 §3).
+
+## v0.4.6 kapsamı (10 Aralık 2026)
+
+- Xray koşum kanıtına bulgu paketi (docs/17, `9fe53ad`): maskelenmiş `.zip` ve okunur `.txt`; ekran görüntüsü artık zorunlu değil, aynı içerik yeniden denemede yinelenmez.
+- Koşumdan test seçimi, özet önizleme, Jira bulgusunu koşuma bağlama ve kayıttan sonra Xray'den geri okuma (`662470b`).
+- Seçili koşumun mevcut sonucu ve Xray'in sonuç listesi (`26eb622`); liste okunamazsa Geçti/Başarısız sunulur (`318e1d3`).
+- Jira'ya eklenen `.zip`, indirilen `.zip` ile aynı maskeleme ayarlarını kullanır.
+- Ağ geçidi: `execution-tests`, `execution-statuses`, `execution-run-status` uçları. Eski ağ geçidi `.zip`/`.txt` ve bulgu bağlantısını reddeder.
+- Açık: gerçek Xray Data Center'da canlı doğrulama (docs/16 §3).

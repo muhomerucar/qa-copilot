@@ -32,7 +32,7 @@ v0.4.4'ten sonra arayüze giren tek yenilik bu ekran. Bu belge, ekranı `qa-copi
 | Tekrar yükleme | Xray, yeniden denemede mevcut dosya adlarındaki UUID ile eşleştirilir. Görüntü, paket ve özet için sıra numaraları ayrı tutulur. Paket ve özet kimlikleri maskelenmiş içerikten türetilir. | `execution-evidence.test.ts` |
 | Yazma doğrulaması | Panel ekleri Xray’den okunan UUID’lerle eşleştirir ve bağlantıyı Jira anahtarıyla doğrular. Bir ek eksikse veya okuma tamamlanamazsa testçi yeniden deneyebilir. | `execution-evidence.test.ts` |
 | Ek boyutu | Bir gönderimde en çok 8 görüntü ve 2 paket dosyası olabilir. Toplam base64 yükü en çok 20 MB, TXT içeriği en çok 256 KB olabilir. Jira yöneticisinin belirlediği ek sınırı ayrıca geçerlidir. | Canlı doğrulanmadı |
-| Ağ geçidi | `/api/v1/jira/execution-tests` ve `/api/v1/jira/execution-evidence` yalnızca izinli Jira Data Center kökenlerini kabul eder. İstek gövdesi sınırı 25 MB’dır. Denetim kaydı yalnızca istek üst verisini içerir. | `apps/gateway/src/app.ts` |
+| Ağ geçidi | `/api/v1/jira/execution-evidence`, `execution-tests`, `execution-statuses` ve `execution-run-status` yalnızca izinli Jira Data Center kökenlerini kabul eder. İstek gövdesi sınırı 25 MB’dır. Denetim kaydı yalnızca istek üst verisini içerir. | `apps/gateway/src/app.ts` |
 
 ### 2.2 Tarayıcı ve eklenti
 
@@ -65,7 +65,9 @@ Testler sahte Jira/Xray yanıtlarıyla çalışır. Sürüm notunda "canlı doğ
 6. Test seçicisi seçili çalıştırmaya bağlı testleri gösterir. Çalıştırma değişince listelenen hedefler değişir.
 7. Panelden seçilen mevcut Jira bulgusu aynı Test Run’ın **Defects** bölümünde görünür ve ekler teyit edilir. Sunucu yazdıktan sonra bağlantı koparsa yeniden deneme yalnız eksik öğeleri tamamlar.
 
-## 4. Sürüm notuna girecekler
+## 4. v0.4.5 sürüm notuna girenler
+
+Sonraki sürümlerin kapsamı [sürüm notlarındadır](surum-notlari/).
 
 * **Xray koşumuna kanıt** (Jira Data Center): sekme yalnızca Data Center adresi girilince görünür; Xray Cloud desteklenmez; canlı doğrulanmadı.
 * **Görsel düzenleyici** artık eklentinin Hatalar listesine uyarı yazmıyor.
