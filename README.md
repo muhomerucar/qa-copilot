@@ -133,11 +133,11 @@ Bulgu kaydını Jira Data Center veya Jira Cloud'a doğrudan gönderebilirsin. *
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kosum-kaniti-koyu.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/kosum-kaniti.png">
-    <img src="docs/assets/kosum-kaniti.png" alt="Eklentide Koşum kanıtı sekmesi: Koşum kaydı ve Test kaydı alanları dolu, Koşum sonucu Başarısız, altında test edilen sayfanın ekran görüntüsü ve Koşuma kaydet düğmesi" width="360">
+    <img src="docs/assets/kosum-kaniti.png" alt="Eklentide Koşum kanıtı sekmesi: Koşum kaydı ve seçili test, Koşum sonucu Başarısız, altında işaretli Maskelenmiş bulgu paketi ve Okunur özet ile Koşuma kaydet düğmesi" width="360">
   </picture>
 </p>
 
-Jira Data Center'a bağlıysan eklentide **Koşum kanıtı** sekmesi açılır. Test ettiğin sekmenin ekran görüntüsünü alır, gerekirse **Gizle veya vurgula** ile düzenler ve Xray'deki mevcut bir test koşumuna eklersin; sonucu **Geçti** ya da **Başarısız** olarak da güncelleyebilirsin. Xray Cloud desteklenmez.
+Jira Data Center'a bağlıysan eklentide **Koşum kanıtı** sekmesi açılır. Xray'deki mevcut bir test koşumuna ekran görüntüsü, maskelenmiş bulgu paketi ve okunur özet ekler, koşumun sonucunu güncellersin. Xray Cloud desteklenmez.
 
 Bağlantı, görsel düzenleme ve kayıt adımları için [kullanım kılavuzuna bak](docs/kullanim-kilavuzu.md#xray-test-koşumuna-kanıt-ekleme).
 
