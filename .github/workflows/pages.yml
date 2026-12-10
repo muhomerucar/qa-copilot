@@ -21,16 +21,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    name: Derle ve yayınla
+  build:
+    name: Derle
     # PR'lar ve başarısız CI yayın tetiklemez; elle tetikleme her zaman çalışır
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -61,6 +58,16 @@ jobs:
         with:
           path: apps/web/dist
 
+  # Yayın ayrı bir işte: aynı işte yüklemeden hemen sonra çağrılınca GitHub yüklenen
+  # paketi henüz listelemeyebiliyor ("No artifacts named github-pages", 10 Aralık 2026).
+  deploy:
+    name: Yayınla
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
