@@ -93,7 +93,7 @@ Bu nedenle **tek bir ortak analiz motoru** üzerinde çalışan **iki yakalama (
 ### 5.2. Veri Gizliliği ve Maskeleme (KVKK & Kurumsal Güvenlik)
 * **LLM'e gitmeden önce deterministik yerel maskeleme:**
   * HTTP başlıkları: `Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`
-  * Hassas form alanları: `password`, `pin`, `cvv`, `otp` (eklenti input değerlerini asla düz metin kaydetmez)
+  * Hassas form alanları: `password`, `pin`, `cvv`, `otp` (eklenti bu alanların değerini asla okumaz; diğer alanların değeri maskelenerek kaydedilir)
   * PII desenleri: TCKN, IBAN, kredi kartı numarası, e-posta, telefon numarası, kurum içi özel regex kuralları
 * **Şeffaf Onay Kapısı ("Ne Gönderiyorum?" Önizlemesi):** Testçi, "AI ile Oluştur" demeden önce maskelenmiş metin/log özetini tek bakışta görebilir ve istemediği satırı/görseli çıkarabilir.
 

@@ -51,6 +51,7 @@ Bu sayfa pilot katılımcıları içindir: 5 dakikada kur, dene ve geri bildirim
 | :--- | :--- |
 | Varsayılan kullanım | Her şey tarayıcında, yerelde işlenir. Eklenti **hiçbir sunucuya veri göndermez** ve **kullanım istatistiği (telemetri) toplamaz**. |
 | Şifre, kart, CVV, tek kullanımlık kod alanları | Kayıt sırasında **değerleri hiç okunmaz**. |
+| Diğer tek satırlık alanlara yazdığın değerler | Adımlara maskelenerek girer. Ad ve adres gibi kalıbı olmayan bilgi tanınmaz; test verisi kullan. |
 | TCKN, IBAN, kart no, e-posta, erişim anahtarları | Rapora girmeden önce yerelde maskelenir (`[REDACTED:…]`). |
 | Eklentide son bulgu ve taslak | Kanıt metni ve elle yazılan taslak alanları yerel depoya yazılmadan maskelenir. Panel açıldığında son adım ve kanıt seçimleri geri gelir. |
 | Ekran görüntüsündeki yazı | Otomatik maskelenmez (görsel). **Alan gizle** ile sen kapatırsın. |

@@ -158,7 +158,7 @@ Manifest V3'te gerçek hayatta en sık yaşanan 3 soruna (Service Worker'ın uyk
 ### 4.3. Minimum İzin Prensibi (IT Güvenlik Onayı Dostu)
 * **Gerekli İzinler:** `sidePanel`, `activeTab`, `storage`, `scripting`.
 * **Kaçınılan İzinler:** Zorunlu global `<all_urls>` yerine, kullanıcının oturum başlattığı sekmeye veya `optional_host_permissions` ile yalnızca kurumun test ortamı domain'lerine (`*.test.kurum.internal`, `jira.kurum.internal`) izin istenir.
-* **Şifre ve Hassas Alan Koruması (Kayıt Anında Blokaj):** Content Script; `type="password"`, `autocomplete="cc-*"`, `autocomplete="one-time-code"` veya `name/id` alanında `password|pin|cvv|otp|secret` geçen input değerlerini **asla okumaz** — yalnızca `"<Alan Etiketi> alanına değer girildi (gizli)"` şeklinde anonim olay üretir.
+* **Şifre ve Hassas Alan Koruması (Kayıt Anında Blokaj):** Content Script; `type="password"`, `autocomplete="cc-*"`, `autocomplete="one-time-code"` veya `name/id` alanında `password|pin|cvv|otp|secret` geçen input değerlerini **asla okumaz** — yalnızca `"<Alan Etiketi> alanına '*****' değeri girildi"` şeklinde anonim olay üretir. Diğer tek satırlık alanların değeri depoya yazılmadan önce maskelenir (80 karakter; 2.000 karakterden uzun değer ve çok satırlı kutu okunmaz).
 
 ---
 
