@@ -258,7 +258,7 @@ export function RetestView({
       <div className="qc-stack qc-execution-form">
         <div>
           <h1 className="qc-page-title">Yeniden test edilecek hatayı seç</h1>
-          <div className="qc-wrap-row qc-mt-1">
+          <div className="qc-wrap-row qc-retest-scope">
             <span className="qc-row-meta qc-m-0">
               {prefs.retestProjectKey}, durum: {prefs.retestStatusName}
             </span>

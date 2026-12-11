@@ -146,7 +146,7 @@ async function requireExecutionReadPermission(conn: JiraConnectionSettings): Pro
   // Bu bilgiler kendiliğinden yüklenir. İzin penceresi yalnızca kullanıcı eylemiyle açılabilir.
   const origin = toChromeOriginPattern(conn.gatewayUrl?.trim() || conn.baseUrl);
   if (origin && chrome.permissions?.contains && !(await chrome.permissions.contains({ origins: [origin] }))) {
-    throw new Error('Koşum bilgilerini okumak için Jira bağlantısı gerekir.');
+    throw new Error('Jira’yı okumak için site izni gerekiyor. Ayarlar’da Jira bağlantısını test et.');
   }
 }
 

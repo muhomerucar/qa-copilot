@@ -209,10 +209,10 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
     });
     const bridge = createExtensionHostBridge();
     const dc = { target: 'data-center' as const, baseUrl: 'https://jira.example.test' };
-    await expect(bridge.jira!.listProjects!(dc, { requestPermission: false })).rejects.toThrow('Jira bağlantısı gerekir');
-    await expect(bridge.jira!.listRetestStatuses!(dc, 'QA')).rejects.toThrow('Jira bağlantısı gerekir');
-    await expect(bridge.jira!.listRetestIssues!(dc, { projectKey: 'QA', statusId: '10100' })).rejects.toThrow('Jira bağlantısı gerekir');
-    await expect(bridge.jira!.getRetestIssue!(dc, 'QA-12')).rejects.toThrow('Jira bağlantısı gerekir');
+    await expect(bridge.jira!.listProjects!(dc, { requestPermission: false })).rejects.toThrow('site izni gerekiyor');
+    await expect(bridge.jira!.listRetestStatuses!(dc, 'QA')).rejects.toThrow('site izni gerekiyor');
+    await expect(bridge.jira!.listRetestIssues!(dc, { projectKey: 'QA', statusId: '10100' })).rejects.toThrow('site izni gerekiyor');
+    await expect(bridge.jira!.getRetestIssue!(dc, 'QA-12')).rejects.toThrow('site izni gerekiyor');
     expect(requestPermission).not.toHaveBeenCalled();
 
     const valid = {
