@@ -13,3 +13,5 @@ export * from './project-search.js';
 export * from './execution-evidence.js';
 export * from './text-file.js';
 export * from './execution-comment.js';
+export * from './retest.js';
+export * from './retest-comment.js';
