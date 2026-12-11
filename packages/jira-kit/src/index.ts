@@ -6,6 +6,7 @@ export * from './zip-builder.js';
 export * from './createmeta-parser.js';
 export * from './field-resolver.js';
 export * from './jira-client.js';
+export { describeJiraFieldErrors, pickDefaultIssueType } from './jira-issue-hints.js';
 export { classifyJiraHttpFailure, describeJiraHttpFailure, type JiraHttpFailureContext, type JiraHttpFailureKind } from './jira-errors.js';
 export * from './jira-url.js';
 export * from './jira-session.js';
