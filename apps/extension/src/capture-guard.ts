@@ -28,6 +28,10 @@ export interface InputFieldMeta {
   labelText?: string | undefined;
   title?: string | undefined;
   dataSensitive?: boolean | undefined;
+  /** 1 ise tek kullanımlık kod kutucuğu sayılır. */
+  maxLength?: number | undefined;
+  /** Yalnızca hassaslık kararı için okunan çevre metni (aria-labelledby, tablo başlığı…). Adıma yazılmaz. */
+  sensitiveHints?: string[] | undefined;
 }
 
 const SENSITIVE_AUTOCOMPLETE_RE = /(?:password|cc-|one-time-code)/i;
@@ -52,12 +56,12 @@ const SENSITIVE_SUBSTRINGS = [
 ];
 
 /** Yalnızca TAM kelime olarak eşleşen kısa/belirsiz parçalar (pin ≠ shipping, otp ≠ hotpink). */
-const SENSITIVE_WORDS = new Set(['pin', 'otp', 'ssn', 'ccv', 'pwd', 'token', 'apikey', 'tcno', 'tckimlik']);
+const SENSITIVE_WORDS = new Set(['pin', 'otp', 'ssn', 'ccv', 'pwd', 'token', 'apikey', 'tcno', 'tckimlik', 'kizlik', 'maiden']);
 
 /** Birlikte geçince hassas olan kelime çiftleri (sıra önemsiz). */
 const SENSITIVE_WORD_PAIRS: ReadonlyArray<readonly [ReadonlySet<string>, ReadonlySet<string>]> = [
   [new Set(['api']), new Set(['key', 'anahtar'])],
-  [new Set(['security', 'verification', 'auth', 'sms', 'güvenlik', 'guvenlik', 'doğrulama', 'dogrulama']), new Set(['code', 'kod', 'kodu'])],
+  [new Set(['security', 'verification', 'auth', 'sms', 'güvenlik', 'guvenlik', 'doğrulama', 'dogrulama', 'onay', 'confirmation', 'aktivasyon', 'activation', 'kullanimlik']), new Set(['code', 'kod', 'kodu'])],
   [new Set(['cc', 'card', 'kart', 'credit', 'kredi']), new Set(['number', 'num', 'no', 'numarası', 'numarasi', 'numara'])],
   [new Set(['tc']), new Set(['no', 'kimlik'])],
 ];
@@ -93,10 +97,11 @@ function hasSensitiveWords(text: string): boolean {
 export function isSensitiveInput(meta: InputFieldMeta): boolean {
   if (meta.dataSensitive) return true;
   if ((meta.type ?? '').toLowerCase() === 'password') return true;
+  if (meta.maxLength === 1) return true;
   if (meta.autocomplete && SENSITIVE_AUTOCOMPLETE_RE.test(meta.autocomplete)) return true;
 
   // Her kaynağı AYRI tara: iki alanın kelimeleri birleşip sahte çift oluşturmasın
-  return [meta.name, meta.id, meta.placeholder, meta.ariaLabel, meta.labelText, meta.title]
+  return [meta.name, meta.id, meta.placeholder, meta.ariaLabel, meta.labelText, meta.title, ...(meta.sensitiveHints ?? [])]
     .filter((v): v is string => Boolean(v))
     .some(hasSensitiveWords);
 }
@@ -427,6 +432,44 @@ export function isToggleInput(type: string | undefined): boolean {
   return t === 'checkbox' || t === 'radio';
 }
 
+const MASKED_STEP_VALUE = '*****';
+const STEP_VALUE_MAX = 80;
+/** Daha uzun değer hiç yazılmaz: kesilen parça maskelemeye yarım girip hassas veri sızdırabilirdi. */
+const RAW_STEP_VALUE_MAX = 2000;
+
+function fieldStepName(meta: InputFieldMeta): string {
+  const raw = [meta.labelText, meta.ariaLabel, meta.placeholder, meta.name, meta.id].find((name) => name?.trim());
+  return cleanLabel(raw ?? '').replace(/[\s:*]+$/, '') || 'Adsız';
+}
+
+/**
+ * Alan doldurma adımı: `E-posta alanına 'ali' değeri girildi`. `readValue` yalnızca hassas OLMAYAN alanlarda çağrılır;
+ * hassas alanda değer okunmadan yıldız yazılır. Serbest metin (textarea) ve dosya yolu da okunmaz.
+ */
+export function describeFieldStep(
+  meta: InputFieldMeta,
+  readValue: () => string,
+): Pick<UserStep, 'action' | 'label' | 'masked'> {
+  const name = fieldStepName(meta);
+  if (isSensitiveInput(meta)) {
+    return { action: 'sensitive-input-blocked', label: `${name} alanına '${MASKED_STEP_VALUE}' değeri girildi`, masked: true };
+  }
+  if (meta.type === 'file') return { action: 'input', label: `${name} alanına dosya eklendi` };
+  if (meta.type === 'textarea') return { action: 'input', label: `${name} alanına değer girildi` };
+  // Görünmez denetim karakterleri (sıfır genişlik, yön değiştirme) adım metnini bozmasın
+  const value = readValue().replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+  if (!value) return { action: 'input', label: `${name} alanı temizlendi` };
+  if (value.length > RAW_STEP_VALUE_MAX) return { action: 'input', label: `${name} alanına değer girildi` };
+  return { action: 'input', label: `${name} alanına '${value}' değeri girildi` };
+}
+
+/** Maskelenmiş adımdaki uzun değeri kısaltır. Maskelemeden SONRA çağrılır; yarım kalan maske etiketi atılır. */
+export function clipStepValue(label: string): string {
+  return label.replace(/^(.*? alanına ')(.*)(' değeri girildi)$/, (whole, head: string, value: string, tail: string) =>
+    value.length <= STEP_VALUE_MAX ? whole
+      : `${head}${value.slice(0, STEP_VALUE_MAX - 1).replace(/\[[^\]]*$|[\uD800-\uDBFF]$/, '')}…${tail}`);
+}
+
 /** captureVisibleTab yalnızca pencerenin görünür sekmesini çeker; sekme arka plandaysa başka sayfanın görüntüsü alınırdı. */
 export function canScreenshotTab(tab: { id?: number | undefined; windowId?: number | undefined; active?: boolean | undefined } | null): boolean {
   return Boolean(tab && tab.active && tab.windowId !== undefined);
@@ -489,6 +532,41 @@ export function keepLiveNetworkRequest(session: ExtensionSessionData, request: N
   const selected = new Set(session.selectedNetworkRequestIds);
   const oldest = requests.findIndex((entry) => !selected.has(entry.id));
   return oldest < 0 ? requests : [...requests.slice(0, oldest), ...requests.slice(oldest + 1), request];
+}
+
+/** Oturumdaki ayrıntılı gövdelerin toplamı: her olayda yeniden yazılan oturum 10 MB depo kotasına yaklaşmaz. */
+export const MAX_SESSION_NETWORK_BODY_CHARS = 1_500_000;
+
+/** Bütçe aşılınca gövdeler bütün olarak, en eskiden başlayıp düşer; pakete seçilen çağrılar en sona kalır. */
+export function boundSessionNetworkBodies(
+  session: ExtensionSessionData, budget = MAX_SESSION_NETWORK_BODY_CHARS,
+): ExtensionSessionData {
+  const size = (entry: NetworkError | NetworkRequest) =>
+    entry.bodyCapture ? (entry.requestBody?.length ?? 0) + (entry.responseBody?.length ?? 0) : 0;
+  const entries = [...session.networkErrors, ...session.networkRequests];
+  let excess = entries.reduce((total, entry) => total + size(entry), 0) - budget;
+  if (excess <= 0) return session;
+  const selected = new Set(session.selectedNetworkRequestIds);
+  const dropped = new Set<string>();
+  entries.sort((a, b) => Number(selected.has(a.id)) - Number(selected.has(b.id)) || a.timestamp.localeCompare(b.timestamp));
+  for (const entry of entries) {
+    if (excess <= 0) break;
+    if (size(entry) === 0) continue;
+    excess -= size(entry);
+    dropped.add(entry.id);
+  }
+  const trim = <T extends NetworkError | NetworkRequest>(entry: T): T => {
+    if (!dropped.has(entry.id) || !entry.bodyCapture) return entry;
+    const { requestBody, responseBody, ...rest } = entry;
+    return {
+      ...rest,
+      bodyCapture: {
+        ...entry.bodyCapture,
+        ...(requestBody ? { request: 'too-large' } : {}), ...(responseBody ? { response: 'too-large' } : {}),
+      },
+    } as T;
+  };
+  return { ...session, networkErrors: session.networkErrors.map(trim), networkRequests: session.networkRequests.map(trim) };
 }
 
 /** Bulgu yakalanacak sekmenin kararı. */

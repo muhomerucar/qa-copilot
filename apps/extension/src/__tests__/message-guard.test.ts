@@ -4,6 +4,7 @@ import {
   FINDING_REVIEW_AI_DRAFT_MAX_CHARS,
   FINDING_REVIEW_MISSING_INFO_MAX,
   FINDING_STEPS_MAX,
+  MAX_NETWORK_DETAIL_BODY_BYTES,
 } from '@qa-copilot/core';
 import { describe, expect, it } from 'vitest';
 import { rejectionResponse, validateIncomingMessage } from '../message-guard.js';
@@ -71,6 +72,13 @@ describe('validateIncomingMessage — gönderici ve payload doğrulaması', () =
     const captureId = 'ed76548d-4352-4aa2-96ed-645712443f2f';
     expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload, captureId }, fromPage, RUNTIME).ok).toBe(true);
     expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload }, fromPage, RUNTIME).ok).toBe(false);
+    // En büyük iki gövde, JSON kaçışlarıyla uzasa da ayrıntılı kayıttan düşmez; kimliksiz olayda sınır aynı kalır
+    const body = '"'.repeat(MAX_NETWORK_DETAIL_BODY_BYTES);
+    const big = { ...payload, requestBody: body, responseBody: body };
+    expect(JSON.stringify(big).length).toBeGreaterThan(100_000);
+    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: big, captureId }, fromPage, RUNTIME).ok).toBe(true);
+    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: { ...netErr, requestBody: body, responseBody: body } }, fromPage, RUNTIME).ok)
+      .toBe(false);
     expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: { ...netErr, timestamp: '14:20:07' } }, fromPage, RUNTIME).ok)
       .toBe(false);
   });

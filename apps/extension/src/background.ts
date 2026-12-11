@@ -31,7 +31,7 @@ import {
   pushRequestTiming,
   upsertPageVitals,
 } from '@qa-copilot/core';
-import { redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
+import { redactEvidenceBundle, redactText, type RedactionOptions } from '@qa-copilot/redaction';
 import {
   ExecutionEvidenceResultSchema,
   ExecutionStatusNameSchema,
@@ -58,6 +58,7 @@ import { createExtensionLlmHandler, isExtensionLlmMessage } from './llm-handler.
 import {
   DEFAULT_SESSION_DATA,
   CAPTURE_SETTINGS_KEY,
+  clipStepValue,
   NETWORK_DETAIL_ORIGINS_KEY,
   applyRecordedTabState,
   badgeFor,
@@ -67,6 +68,7 @@ import {
   classifyNetworkError,
   classifyScreenshotError,
   isRestrictedUrl,
+  boundSessionNetworkBodies,
   keepLiveNetworkRequest,
   markRecordedTabClosed,
   planInjection,
@@ -939,7 +941,8 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
       }
       case 'PUSH_USER_STEP': {
         const capture = await getCaptureSettings();
-        const payload = msg.payload;
+        // Girilen değer adımda yer alır: saklanmadan önce maskelenir
+        const payload = { ...msg.payload, label: clipStepValue(redactText(msg.payload.label, await storageRedactionOptions()).sanitized) };
         await updateSession((s) =>
           isRecordingSender(s) ? { ...s, steps: pushRingItem(s.steps, payload, capture.ringBufferSteps) } : null,
         );
@@ -970,12 +973,12 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
             // Önceki oturumdan geciken yanıt allowsNetworkEvent'teki zaman denetiminde düşer.
             const [safe] = maskNetworkEvidence([payload], [], options ?? {}).errors;
             if (safe) {
-              return {
+              return boundSessionNetworkBodies({
                 ...withHosts,
                 networkErrors: pushRingItem(s.networkErrors, safe, capture.ringBufferErrors),
                 requestTimings: pushRequestTiming(s.requestTimings ?? [], requestTimingOf(safe)),
                 networkRevision: (s.networkRevision ?? 0) + 1,
-              };
+              });
             }
           }
           // Gerçek hata ama izleme listesi dışında: "normal kayıt" değil, ayrı sayılır (sessizce kaybolmasın)
@@ -999,12 +1002,12 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         await updateSession((s) => {
           if (!allowsNetworkEvent(s, msg.payload, msg.captureId)) return null;
           return safe
-            ? {
+            ? boundSessionNetworkBodies({
                 ...s,
                 networkRequests: keepLiveNetworkRequest(s, safe),
                 requestTimings: pushRequestTiming(s.requestTimings ?? [], requestTimingOf(safe)),
                 networkRevision: (s.networkRevision ?? 0) + 1,
-              }
+              })
             : { ...s, noiseFilteredCount: s.noiseFilteredCount + 1 };
         });
         return;

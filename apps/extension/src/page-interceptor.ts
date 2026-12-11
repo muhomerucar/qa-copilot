@@ -99,8 +99,7 @@ import {
 
   function readDetailedFetchResponse(scope: NetworkCaptureScope, response: Response, request: RequestSummary,
     headers: Record<string, string>, body: Promise<ReturnType<typeof captureRequestBody>>) {
-    const accessible = response.type !== 'opaque' && response.type !== 'opaqueredirect'
-      && isInCaptureScope(response.url || request.url, scope);
+    const accessible = isInCaptureScope(response.url || request.url, scope);
     const inspectGraphQl = accessible && response.status < 400
       && shouldInspectForGraphQl(request.method, request.url, response.headers.get('content-type') ?? '');
     // Kopya fetch çağrısının döndüğü aynı turda alınır. Asıl yanıt sayfaya hemen döner.
@@ -110,7 +109,7 @@ import {
       const bounded = responseBody.text !== undefined ? captureBodyText(responseBody.text, undefined, responseBody.form) : responseBody;
       publishDetailedRequest(scope, request, collectNetworkDetails(
         headers, requestBody, accessible ? collectNetworkHeaders(response.headers) : {}, bounded,
-      ), gqlError ? 'GraphQL errors' : request.status === 0 ? 'Yanıta erişilemedi' : undefined);
+      ), gqlError ? 'GraphQL errors' : undefined);
     }).catch(() => postCompletedRequest(request));
   }
 
@@ -202,12 +201,17 @@ import {
       : undefined;
     // Kapsam dışı çağrı ayrıntılı kayda girmez; hata kanıtı ayrıntılı mod kapalıyken olduğu gibi alınır.
     const requestHeaders = !detailed ? sanitizeHeaders(inputHeaders) : undefined;
-    const requestBody = !detailed ? serializeRequestBody(init?.body, MAX_BODY_CHARS) : undefined;
+    const requestBody = detailed ? undefined
+      : init?.body == null && input instanceof Request
+        ? readNetworkText(input).then(({ text }) => text?.slice(0, MAX_BODY_CHARS), () => undefined)
+        : Promise.resolve(serializeRequestBody(init?.body, MAX_BODY_CHARS));
 
     try {
       const response = await origFetch(input, init);
       const durationMs = Math.round(performance.now() - started);
-      if (detailed && detailedBody) {
+      // Tarayıcının sonucu gizlediği yanıt (no-cors, elle izlenen yönlendirme) hata sayılmaz
+      const hidden = response.type === 'opaque' || response.type === 'opaqueredirect';
+      if (detailed && detailedBody && !hidden) {
         readDetailedFetchResponse(detailed, response, { url, method, status: response.status, durationMs, timestamp }, detailedHeaders, detailedBody);
         return response;
       }
@@ -253,7 +257,7 @@ import {
               durationMs,
               ...(isHttpError ? {} : { errorText: 'GraphQL errors' }),
               requestHeaders,
-              requestBody,
+              requestBody: await requestBody,
               responseBody,
               // Yalnızca izin listesindeki izleme kimlikleri; çapraz kaynaklı yanıtta tarayıcı gizlerse boş kalır
               responseHeaders: pickCorrelationHeaders((name) => response.headers.get(name)),
@@ -276,7 +280,7 @@ import {
           collectNetworkDetails(detailedHeaders, body, {}, UNAVAILABLE_BODY), 'Ağ isteği tamamlanamadı')).catch(() => {});
         throw err;
       }
-      postToContent('NETWORK_ERROR', {
+      void requestBody?.then((body) => postToContent('NETWORK_ERROR', {
         id: `net-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp,
         method,
@@ -284,9 +288,9 @@ import {
         status: 0,
         durationMs,
         requestHeaders,
-        requestBody,
+        requestBody: body,
         errorText: err instanceof Error ? err.message : 'Network error',
-      });
+      }));
       throw err;
     }
   };
@@ -298,6 +302,7 @@ import {
   const xhrRequests = new WeakMap<XMLHttpRequest, {
     method: string; url: string; cleanup?: () => void; headers?: Record<string, string>; headerCaptureId?: string;
   }>();
+  const BASIC_CAPTURE = 'basic';
   const completionEvents = ['load', 'error', 'timeout', 'abort'] as const;
 
   XMLHttpRequest.prototype.open = function (
@@ -331,11 +336,13 @@ import {
     // Tarayıcı ByteString dönüşümünü yapar. Gözlem için sayfanın değerlerini yeniden dönüştürme.
     if (typeof name !== 'string' || typeof value !== 'string') return;
     const request = xhrRequests.get(this);
+    if (!request || !active()) return;
     const scope = networkScope();
-    if (!request || !scope || !isInCaptureScope(request.url, scope)) return;
-    if (request.headerCaptureId !== scope.id) {
+    // Ayrıntı kapsamı dışındaki başlıklar yalnız hata kanıtına girer; kapsamdaki çağrıyla karışmaz
+    const captureId = scope && isInCaptureScope(request.url, scope) ? scope.id : BASIC_CAPTURE;
+    if (request.headerCaptureId !== captureId) {
       request.headers = Object.create(null) as Record<string, string>;
-      request.headerCaptureId = scope.id;
+      request.headerCaptureId = captureId;
     }
     if (request.headers) setNetworkHeader(request.headers, name, value, true);
   };
@@ -383,6 +390,7 @@ import {
             url: meta.url,
             status,
             durationMs,
+            ...(meta.headerCaptureId === BASIC_CAPTURE && meta.headers ? { requestHeaders: { ...meta.headers } } : {}),
             requestBody: serializeRequestBody(body, MAX_BODY_CHARS),
             responseBody: readXhrBody(this, MAX_BODY_CHARS),
             responseHeaders: pickCorrelationHeaders((name) => this.getResponseHeader(name)),

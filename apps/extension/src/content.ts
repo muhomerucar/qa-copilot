@@ -1,20 +1,21 @@
 import { collectClickContext, collectDomContext, readInteractionLabel, type RecentField } from './click-context.js';
 import {
   describeClickStep,
+  describeFieldStep,
   describeFormTarget,
   describeNavigationStep,
-  isSensitiveInput,
   isToggleInput,
   type ClickTargetInfo,
 } from './capture-guard.js';
 import { PAGE_BRIDGE_EVENT, type ExtensionRequestMessage, type PageBridgeEvent } from './messages.js';
-import { createShadowInputTracker } from './shadow-input.js';
+import { createInputTracker } from './input-tracker.js';
 
 /**
  * Content Script (ISOLATED World)
  *
  * Görevleri:
- * 1. Sayfa tıklama ve form etkileşimlerini kronolojik kullanıcı adımı olarak kaydetmek.
+ * 1. Sayfa tıklama ve form etkileşimlerini kronolojik kullanıcı adımı olarak kaydetmek. Girilen değer adıma yazılır
+ *    (background saklamadan önce maskeler).
  * 2. Hassas alanların (password, cvv, otp, pin, secret, tckn, iban) değerlerini ASLA okumamak.
  * 3. page-interceptor'dan gelen console/network hata olaylarını Background SW'ye iletmek.
  */
@@ -85,7 +86,16 @@ import { createShadowInputTracker } from './shadow-input.js';
       .map((label) => readInteractionLabel(label) ?? '')
       .join(' ')
       .slice(0, 120);
+    // Yalnızca hassaslık kararı için: okunmayan (tablo içi, gizli) etiketler de şifre/TCKN alanını ele verebilir
+    const sensitiveHints = [
+      ...Array.from(el.labels ?? []),
+      ...(el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)
+        .map((id) => (el.getRootNode() as Document | ShadowRoot).getElementById?.(id)),
+      el.closest('td, th')?.previousElementSibling,
+    ].slice(0, 8).map((node) => node?.textContent?.slice(0, 200) ?? '');
     return {
+      sensitiveHints,
+      maxLength: 'maxLength' in el && el.maxLength > 0 ? el.maxLength : undefined,
       type: el instanceof HTMLInputElement ? el.type : el instanceof HTMLSelectElement ? 'select' : 'textarea',
       autocomplete: el.getAttribute('autocomplete') ?? undefined,
       name: el.name || undefined,
@@ -94,7 +104,8 @@ import { createShadowInputTracker } from './shadow-input.js';
       ariaLabel: el.getAttribute('aria-label') ?? undefined,
       labelText: labelText || undefined,
       title: el.getAttribute('title') ?? undefined,
-      dataSensitive: el.hasAttribute('data-sensitive') || el.getAttribute('data-private') === 'true',
+      dataSensitive: seenPassword.has(el) || el.closest('[data-sensitive], [data-private="true"]') !== null ||
+        !['', 'none'].includes(getComputedStyle(el).getPropertyValue('-webkit-text-security')),
     };
   }
 
@@ -135,36 +146,29 @@ import { createShadowInputTracker } from './shadow-input.js';
       : null;
   }
 
-  /** Alan değişikliğini adım olarak kaydeder. Hassas alanlarda değer KESİNLİKLE okunmaz. */
+  /** "Şifreyi göster" türü text'e çevirir: bir kez şifre olan alan kayıt boyunca hassas kalır. */
+  const seenPassword = new WeakSet<FormField>();
+  function notePassword(field: FormField | null) {
+    if (field instanceof HTMLInputElement && field.type === 'password') seenPassword.add(field);
+  }
+
+  function fieldValue(field: FormField): string {
+    return field instanceof HTMLSelectElement
+      ? Array.from(field.selectedOptions, (option) => option.text).join(', ')
+      : field.value;
+  }
+
+  /** Alan değişikliğini adım olarak kaydeder. Hassas alanlarda değer KESİNLİKLE okunmaz (describeFieldStep). */
   function recordFieldChange(target: FormField) {
     const meta = extractInputMeta(target);
     // checkbox/radio click olayıyla zaten kaydedildi: change çifte adım üretmesin
     if (isToggleInput(meta.type)) return;
-    const fieldName = meta.ariaLabel || meta.labelText || meta.placeholder || meta.name || meta.id || 'alan';
-
-    if (isSensitiveInput(meta)) {
-      // SIFIR TOLERANS: target.value kesinlikle OKUNMAZ!
-      sendToBackground({
-        type: 'PUSH_USER_STEP',
-        payload: {
-          id: `step-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          timestamp: nowTime(),
-          action: 'sensitive-input-blocked',
-          label: `"${fieldName}" gizli alanı engellendi (değer okunmadı)`,
-          masked: true,
-          url: window.location.href,
-        },
-      });
-      return;
-    }
-
     sendToBackground({
       type: 'PUSH_USER_STEP',
       payload: {
         id: `step-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: nowTime(),
-        action: 'input',
-        label: `"${fieldName}" alanına değer girildi`,
+        ...describeFieldStep(meta, () => fieldValue(target)),
         target: target.tagName.toLowerCase(),
         url: window.location.href,
       },
@@ -172,23 +176,30 @@ import { createShadowInputTracker } from './shadow-input.js';
   }
 
   // 2. Form girdi takibi — KAYIT ANI ŞİFRE / CVV / OTP BLOKAJI
+  // input alanı işaretler; change ya da (change gelmezse) focusout tek adım kaydeder (bkz. input-tracker.ts)
+  const changedFields = createInputTracker<FormField>();
   document.addEventListener(
-    'change',
-    (ev) => {
-      const target = asFormField(realTarget(ev));
-      if (target) recordFieldChange(target);
-    },
+    'focusin',
+    (ev) => notePassword(asFormField(realTarget(ev))),
     true,
   );
-
-  // 2b. Shadow DOM: yerel `change` composed olmadığından shadow sınırını aşmaz. `input`/`focusout`
-  // composed'dır: shadow içi alanı input ile işaretle, odak çıkınca tek adım kaydet.
-  const shadowFields = createShadowInputTracker<FormField>();
   document.addEventListener(
     'input',
     (ev) => {
       const target = asFormField(realTarget(ev));
-      if (target) shadowFields.markInput(target, ev.target);
+      if (!target) return;
+      notePassword(target);
+      changedFields.markInput(target);
+    },
+    true,
+  );
+  document.addEventListener(
+    'change',
+    (ev) => {
+      const target = asFormField(realTarget(ev));
+      if (!target) return;
+      changedFields.consume(target);
+      recordFieldChange(target);
     },
     true,
   );
@@ -196,7 +207,7 @@ import { createShadowInputTracker } from './shadow-input.js';
     'focusout',
     (ev) => {
       const target = asFormField(realTarget(ev));
-      if (target && shadowFields.consumeOnFocusOut(target)) recordFieldChange(target);
+      if (target && changedFields.consume(target)) recordFieldChange(target);
     },
     true,
   );

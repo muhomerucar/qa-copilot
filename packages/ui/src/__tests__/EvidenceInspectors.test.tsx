@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConsoleError, NetworkError, UserStep } from '@qa-copilot/core';
@@ -130,6 +130,46 @@ describe('NetworkErrorInspector (Dalga 8.3)', () => {
   });
 });
 
+describe('NetworkErrorInspector — istek ayrıntısı sekmeleri', () => {
+  it('başlık ve gövdeler sekmelerde, JSON girintili görünür; klavyeyle gezilir', async () => {
+    render(<NetworkErrorInspector networkErrors={MASKED_NET} consoleErrors={[]} onCopyText={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /^500 POST/ }));
+    const tabs = screen.getByRole('tablist', { name: 'İstek ayrıntısı' });
+    expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Başlıklar', 'İstek', 'Yanıt']);
+    const response = within(tabs).getByRole('tab', { name: 'Yanıt' });
+    expect(response).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Yanıt' })).toHaveTextContent('Internal server error');
+    expect(screen.getByLabelText('Yanıt gövdesi', { selector: 'pre' }).textContent).toBe('{\n  "error": "Internal server error"\n}');
+    response.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName('İstek');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('INDIRIM25');
+    await userEvent.keyboard('{Home}');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Authorization: [REDACTED:HEADER_SECRET_1]');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Başlık kaydedilmedi.');
+  });
+
+  it('gövde yoksa nedeni yazar; form alanları ayrı satırda okunur', async () => {
+    render(<NetworkErrorInspector consoleErrors={[]} onCopyText={() => {}} networkErrors={[{
+      id: 'n1', timestamp: '14:20:07', method: 'POST', url: 'https://shop.example.test/api/form', status: 500,
+      requestBody: 'sehir=%C4%B0zmir&not=iki+kelime', bodyCapture: { request: 'captured', requestForm: true, response: 'too-large' },
+    }]} />);
+    await userEvent.click(screen.getByRole('button', { name: /^500 POST/ }));
+    expect(screen.getByLabelText('İstek gövdesi', { selector: 'pre' }).textContent).toBe('sehir=İzmir\nnot=iki kelime');
+    await userEvent.click(screen.getByRole('tab', { name: 'Yanıt' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Gövde boyut sınırını aştı.');
+  });
+
+  it('iki sunucudaki aynı yol ayrı satırdır ve sunucu adıyla ayrılır', () => {
+    const entry = (id: string, host: string): NetworkError => (
+      { id, timestamp: '14:20:07', method: 'GET', url: `https://${host}/health`, status: 503 });
+    render(<NetworkErrorInspector consoleErrors={[]} onCopyText={() => {}}
+      networkErrors={[entry('a', 'stok.example.test'), entry('b', 'odeme.example.test'), entry('c', 'stok.example.test')]} />);
+    expect(screen.getByRole('button', { name: /^503 GET stok\.example\.test\/health/ })).toHaveTextContent('×2');
+    expect(screen.getByRole('button', { name: /^503 GET odeme\.example\.test\/health/ })).not.toHaveTextContent('×');
+  });
+});
+
 describe('StepTimelineList & formatRedactionCategory (Dalga 8.3)', () => {
   const steps: UserStep[] = [
     { id: 's1', timestamp: '14:20:01', action: 'navigate', label: 'Sepet sayfası açıldı' },
@@ -163,12 +203,16 @@ describe('NetworkErrorInspector — izleme kimliği ve cURL', () => {
     },
   ];
 
-  it('açılan çekmecede izleme kimliği görünür; ilgisiz yanıt başlığı görünmez', async () => {
+  it('açılan çekmecede izleme kimliği öne çıkar; diğer yanıt başlıkları Başlıklar sekmesinde kalır', async () => {
     render(<NetworkErrorInspector networkErrors={WITH_ID} consoleErrors={[]} onCopyText={() => {}} />);
     await userEvent.click(screen.getByRole('button', { name: /^500 POST \/api\/cart\/coupon/i }));
     expect(screen.getByText('İzleme kimliği')).toBeInTheDocument();
     expect(screen.getByText('x-request-id: req-7f3a')).toBeInTheDocument();
-    expect(screen.queryByText(/yalnizca-yanitta-gecen-baslik/)).toBeNull();
+    const other = screen.getByText(/yalnizca-yanitta-gecen-baslik/);
+    expect(other).not.toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'Başlıklar' }));
+    expect(other).toBeVisible();
+    expect(other).toHaveAccessibleName('Yanıt başlıkları');
   });
 
   it('satır kopyası izleme kimliğini içerir', async () => {

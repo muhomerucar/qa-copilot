@@ -1112,7 +1112,7 @@ test.describe('Adım 3: kopyalama biçimi görünümü değiştirmez (320px, 420
       await page.getByRole('button', { name: 'Örnek vakayla dene' }).click();
       await page.getByRole('navigation', { name: 'Bulgu kaydı adımları' }).getByRole('button', { name: /Bulgu Kaydı/ }).click();
       await page.getByRole('button', { name: /^Biçim ve yazım tonu/ }).click();
-      await expect(page.getByRole('tab')).toHaveCount(0);
+      await expect(page.getByRole('main').getByRole('tab')).toHaveCount(0);
       const format = page.getByRole('group', { name: 'Kopyalama biçimi' });
       for (const [name, copy] of [['Düz metin', 'Metin kopyala'], ['JSON', 'JSON kopyala'], ['Markdown', 'Raporu kopyala']] as const) {
         await format.getByRole('button', { name }).click();
@@ -1161,10 +1161,10 @@ test.describe('Adım 1 ayrıntısı: kutu içinde kutu en fazla 2 (320px, 420px,
       await page.getByRole('button', { name: 'Ağ ve konsol hatalarını incele' }).click();
       const closed = page.locator('.qc-inspector-toggle[aria-expanded="false"]');
       while ((await closed.count()) > 0) await closed.first().click();
-      await expect(page.locator('main pre.qc-code').first()).toBeVisible();
+      await expect(page.locator('main pre.qc-code:visible').first()).toBeVisible();
 
       const deepest = await page.evaluate(() => {
-        const CONTROL = 'button, input, select, textarea, img, kbd, .qc-pill, .qc-checkbox, .qc-icon-btn';
+        const CONTROL = 'button, input, select, textarea, img, kbd, [role="tablist"], .qc-pill, .qc-checkbox, .qc-icon-btn';
         const isBox = (el: Element) => {
           const cs = getComputedStyle(el);
           const sides = ['Top', 'Right', 'Bottom', 'Left'].filter(

@@ -47,7 +47,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await panel.getByText('Adres', { exact: true }).click();
     await expect(errors).toBeChecked();
     await errors.uncheck();
-    await expect(panel.getByText(/catalog-request/)).toBeVisible();
+    const requestId = panel.locator('.qc-inspector-kv').getByText(/catalog-request/);
+    await expect(requestId).toBeVisible();
+    await panel.getByRole('tab', { name: 'Başlıklar' }).click();
+    await expect(panel.getByRole('tabpanel')).toContainText('x-request-id: catalog-request');
     await expect(choose).toHaveCount(0);
     await errors.check();
     await expect(choose).toHaveAttribute('aria-pressed', 'true');

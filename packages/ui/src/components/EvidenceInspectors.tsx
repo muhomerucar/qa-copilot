@@ -39,6 +39,14 @@ function shortPathOf(url: string): string {
   }
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
 function formatNetworkCopyPayload(item: NetworkError, occurrences: number): string {
   const statusText = item.status === 0 ? 'Ağ hatası' : `HTTP ${item.status}`;
   const duration = item.durationMs !== undefined ? ` (${Math.round(item.durationMs)} ms)` : '';
@@ -91,7 +99,7 @@ export interface NetworkErrorInspectorProps {
 
 /**
  * Adım 1 için maskelenmiş ağ ve konsol hatası inceleyici.
- * Aynı method + path + status ağ hatalarını ×N olarak gruplar; tek tıkla kopyalama her zaman maskelenmiş veriyi kopyalar.
+ * Aynı method + sunucu + path + status ağ hatalarını ×N olarak gruplar; tek tıkla kopyalama her zaman maskelenmiş veriyi kopyalar.
  */
 export function NetworkErrorInspector({
   networkErrors,
@@ -112,7 +120,7 @@ export function NetworkErrorInspector({
     const map = new Map<string, NetworkErrorGroup>();
     for (const [index, ne] of networkErrors.entries()) {
       const sp = shortPathOf(ne.url);
-      const key = `${ne.method.toUpperCase()}|${sp}|${ne.status}`;
+      const key = `${ne.method.toUpperCase()}|${hostOf(ne.url)}|${sp}|${ne.status}`;
       const existing = map.get(key);
       if (existing) {
         existing.items.push(ne);
@@ -124,7 +132,13 @@ export function NetworkErrorInspector({
         map.set(key, { key, primary: ne, primaryIndex: index, items: [ne], shortPath: sp });
       }
     }
-    return Array.from(map.values());
+    const found = Array.from(map.values());
+    // Aynı yol iki sunucuda hata verdiyse satırlar sunucu adıyla ayrılır
+    const hosts = new Map<string, Set<string>>();
+    for (const { shortPath, primary } of found) hosts.set(shortPath, (hosts.get(shortPath) ?? new Set()).add(hostOf(primary.url)));
+    return found.map((group) => (
+      hosts.get(group.shortPath)!.size > 1 ? { ...group, shortPath: hostOf(group.primary.url) + group.shortPath } : group
+    ));
   }, [networkErrors, primaryNetworkErrorIndex]);
 
   function toggleOpen(id: string) {
@@ -153,7 +167,6 @@ export function NetworkErrorInspector({
   function renderNetworkDetails(group: NetworkErrorGroup) {
     const ne = group.primary;
     const isPrimary = primaryNetworkErrorIndex === group.primaryIndex;
-    const headers = ne.requestHeaders ? Object.entries(ne.requestHeaders) : [];
     const correlationIds = extractCorrelationIds(ne);
     return (
       <>
@@ -202,31 +215,7 @@ export function NetworkErrorInspector({
             </span>
           </div>
         )}
-        {ne.bodyCapture && <NetworkRequestDetails entry={ne} />}
-        {!ne.bodyCapture && headers.length > 0 && (
-          <div className="qc-inspector-block">
-            <span className="qc-inspector-k">İstek başlıkları (maskelenmiş)</span>
-            <pre className="qc-code qc-code-compact" tabIndex={0}>
-              {headers.map(([k, v]) => `${k}: ${v}`).join('\n')}
-            </pre>
-          </div>
-        )}
-        {!ne.bodyCapture && ne.requestBody && (
-          <div className="qc-inspector-block">
-            <span className="qc-inspector-k">İstek gövdesi (maskelenmiş)</span>
-            <pre className="qc-code qc-code-compact" tabIndex={0}>
-              {formatMaskedBody(ne.requestBody)}
-            </pre>
-          </div>
-        )}
-        {!ne.bodyCapture && ne.responseBody && (
-          <div className="qc-inspector-block">
-            <span className="qc-inspector-k">Yanıt gövdesi (maskelenmiş)</span>
-            <pre className="qc-code qc-code-compact" tabIndex={0}>
-              {formatMaskedBody(ne.responseBody)}
-            </pre>
-          </div>
-        )}
+        <NetworkRequestDetails entry={ne} />
         <div className="qc-inspector-block">
           <button
             type="button"

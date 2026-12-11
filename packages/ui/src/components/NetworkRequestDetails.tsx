@@ -1,4 +1,6 @@
+import { useId, useState } from 'react';
 import type { NetworkBodyCaptureState, NetworkRequest } from '@qa-copilot/core';
+import { tabPanelProps, ViewTabs } from './ViewTabs.js';
 
 type NetworkDetails = Pick<NetworkRequest, 'requestHeaders' | 'responseHeaders' | 'requestBody' | 'responseBody' | 'bodyCapture'>;
 
@@ -8,6 +10,9 @@ const BODY_STATUS: Record<NetworkBodyCaptureState, string> = {
   unavailable: 'Gövdeye erişilemedi.',
   'too-large': 'Gövde boyut sınırını aştı.',
 };
+
+/** Yakalanan en büyük JSON gövdesi girintilenince de tam görünür. */
+const MAX_DETAIL_BODY_CHARS = 200_000;
 
 export function formatMaskedBody(raw: string, limit = 1500): string {
   const trimmed = raw.trim();
@@ -22,32 +27,58 @@ export function formatMaskedBody(raw: string, limit = 1500): string {
   return formatted.length > limit ? `${formatted.slice(0, limit)}\n… (kısaltıldı)` : formatted;
 }
 
+/** Form gövdesinde her alan ayrı satırda ve okunur yazılır. */
+function formatDetailBody(body: string, form: boolean | undefined): string {
+  return form
+    ? [...new URLSearchParams(body)].map(([name, value]) => `${name}=${value}`).join('\n')
+    : formatMaskedBody(body, MAX_DETAIL_BODY_CHARS);
+}
+
+type DetailTab = 'headers' | 'request' | 'response';
+// 320 px panelde tek satırda kalan kısa adlar; gövdenin tam adı sekmenin içindedir
+const DETAIL_TABS = [
+  ['headers', 'Başlıklar'], ['request', 'İstek'], ['response', 'Yanıt'],
+] as const satisfies readonly (readonly [DetailTab, string])[];
+
+/** Bir isteğin maskelenmiş başlık ve gövdeleri; geliştirici araçları açılmadan sekmelerde okunur. */
 export function NetworkRequestDetails({ entry }: { entry: NetworkDetails }) {
+  const idBase = useId();
+  // Açılışta testçinin en çok baktığı dolu bölüm görünür
+  const [tab, setTab] = useState<DetailTab>(entry.responseBody ? 'response' : entry.requestBody ? 'request' : 'headers');
+
+  const headers = (label: string, values: Record<string, string> | undefined) => (
+    <div className="qc-inspector-block">
+      <span className="qc-inspector-k">{label}</span>
+      {values && Object.keys(values).length > 0 ? (
+        <pre className="qc-code qc-code-compact" tabIndex={0} aria-label={label}>
+          {Object.entries(values).map(([name, value]) => `${name}: ${value}`).join('\n')}
+        </pre>
+      ) : <span className="qc-row-meta">Başlık kaydedilmedi.</span>}
+    </div>
+  );
+  const body = (label: string, text: string | undefined, state: NetworkBodyCaptureState | undefined, form: boolean | undefined) => (
+    <div className="qc-inspector-block">
+      <span className="qc-inspector-k">{label}</span>
+      {text ? <pre className="qc-code qc-code-compact" tabIndex={0} aria-label={label}>{formatDetailBody(text, form)}</pre>
+        : <span className="qc-row-meta">{state ? BODY_STATUS[state] : text === '' ? BODY_STATUS.empty : 'Gövde kaydedilmedi.'}</span>}
+    </div>
+  );
+
   return (
     <div className="qc-stack qc-gap-3">
-      {([
-        ['İstek başlıkları', entry.requestHeaders], ['Yanıt başlıkları', entry.responseHeaders],
-      ] as const).map(([label, headers]) => (
-        <div className="qc-inspector-block" key={label}>
-          <span className="qc-inspector-k">{label}</span>
-          {headers && Object.keys(headers).length > 0 ? (
-            <pre className="qc-code qc-code-compact" tabIndex={0} aria-label={label}>
-              {Object.entries(headers).map(([name, value]) => `${name}: ${value}`).join('\n')}
-            </pre>
-          ) : <span className="qc-row-meta">Başlık kaydedilmedi.</span>}
+      <div><ViewTabs inline label="İstek ayrıntısı" idBase={idBase} value={tab} options={DETAIL_TABS} onChange={setTab} /></div>
+      <div {...tabPanelProps(idBase, 'headers')} hidden={tab !== 'headers'}>
+        <div className="qc-stack qc-gap-3">
+          {headers('İstek başlıkları', entry.requestHeaders)}
+          {headers('Yanıt başlıkları', entry.responseHeaders)}
         </div>
-      ))}
-      {([
-        ['İstek gövdesi', entry.requestBody, entry.bodyCapture?.request],
-        ['Yanıt gövdesi', entry.responseBody, entry.bodyCapture?.response],
-      ] as const).map(([label, body, state]) => (
-        <div className="qc-inspector-block" key={label}>
-          <span className="qc-inspector-k">{label}</span>
-          {body !== undefined ? (
-            <pre className="qc-code qc-code-compact" tabIndex={0} aria-label={label}>{formatMaskedBody(body, 24_000)}</pre>
-          ) : <span className="qc-row-meta">{state ? BODY_STATUS[state] : 'Gövde kaydedilmedi.'}</span>}
-        </div>
-      ))}
+      </div>
+      <div {...tabPanelProps(idBase, 'request')} hidden={tab !== 'request'}>
+        {body('İstek gövdesi', entry.requestBody, entry.bodyCapture?.request, entry.bodyCapture?.requestForm)}
+      </div>
+      <div {...tabPanelProps(idBase, 'response')} hidden={tab !== 'response'}>
+        {body('Yanıt gövdesi', entry.responseBody, entry.bodyCapture?.response, entry.bodyCapture?.responseForm)}
+      </div>
     </div>
   );
 }

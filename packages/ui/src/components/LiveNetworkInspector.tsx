@@ -100,7 +100,7 @@ export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
                     <li key={entry.id}>
                       <button type="button" className="qc-inspector-toggle" aria-expanded={showDetail}
                         onClick={() => setExpandedId(showDetail ? null : entry.id)}>
-                        <code className="qc-inspector-path">{name}</code>
+                        <code className="qc-inspector-path qc-mono">{name}</code>
                         <span className={isError ? 'qc-inspector-meta is-error' : 'qc-inspector-meta'}>{status}</span>
                       </button>
                       {showDetail && (

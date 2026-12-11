@@ -43,7 +43,7 @@ describe('Canlı ağ ayrıntılarının maskelemesi', () => {
         id: 'req1', timestamp: '2026-12-09T11:20:07.000Z', method: 'GET', status: 200, url: 'https://shop.example.test/orders',
         bodyCapture: { request: 'empty', response: 'captured' },
         responseHeaders: { 'x-large': 'R5.'.repeat(120), 'x-request-id': 'test-id-42' },
-        responseBody: 'R5.'.repeat(600),
+        responseBody: 'R5.'.repeat(2400),
       }],
     };
     expect(EvidenceBundleSchema.safeParse(bundle).success).toBe(true);

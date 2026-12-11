@@ -68,8 +68,27 @@ function mimeType(contentType?: string | null): string {
   return contentType?.split(';')[0]?.trim().toLowerCase() ?? '';
 }
 
+const TEXT_MIME = /^(?:text\/(?!event-stream$).+|application\/(?:.+\+)?(?:json|xml)|application\/x-www-form-urlencoded)$/;
+// Türü belirtilmeyen gövdede ikili verinin işareti
+const BINARY_CHARS = /[\u0000-\u0008\u000e-\u001f\ufffd]/;
+
+/** Türü bildirilmeyen gövde de okunur; ikili çıkarsa saklanmaz. */
 function isTextContent(mime: string): boolean {
-  return mime === 'text/plain' || mime === 'application/json' || mime.endsWith('+json') || mime === FORM_MIME;
+  return mime === '' || TEXT_MIME.test(mime);
+}
+
+function captureTypedText(text: string, maxBytes: number | undefined, mime: string): Body {
+  return mime === '' && BINARY_CHARS.test(text) ? UNAVAILABLE_BODY : captureBodyText(text, maxBytes, mime === FORM_MIME);
+}
+
+/** Gövdenin bildirilen karakter kümesi; tanınmıyorsa UTF-8. */
+function decoderFor(contentType: string | null): TextDecoder {
+  const charset = /;\s*charset="?([\w.:-]{1,40})/i.exec(contentType ?? '')?.[1] ?? 'utf-8';
+  try {
+    return new TextDecoder(charset, { fatal: true });
+  } catch {
+    return new TextDecoder('utf-8', { fatal: true });
+  }
 }
 
 /** Kopyalanan Fetch akışını okur. Asıl yanıt akışını okumaz ve bekletmez. */
@@ -84,14 +103,14 @@ export async function readNetworkText(message: Request | Response, maxBytes = MA
     let expired = false;
     const cancel = () => { void reader.cancel().catch(() => undefined); };
     const timer = setTimeout(() => { expired = true; cancel(); }, 3000);
-    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const decoder = decoderFor(message.headers.get('content-type'));
     let bytes = 0;
     let text = '';
     try {
       while (true) {
         const { value, done } = await reader.read();
         if (expired) return UNAVAILABLE_BODY;
-        if (done) return captureBodyText(text + decoder.decode(), maxBytes, mime === FORM_MIME);
+        if (done) return captureTypedText(text + decoder.decode(), maxBytes, mime);
         bytes += value.byteLength;
         if (bytes > maxBytes) return TOO_LARGE;
         text += decoder.decode(value, { stream: true });
@@ -130,7 +149,7 @@ export function captureXhrResponse(xhr: XMLHttpRequest): Body {
   const mime = mimeType(xhr.getResponseHeader('content-type'));
   if (!isTextContent(mime)) return UNAVAILABLE_BODY;
   if (Number(xhr.getResponseHeader('content-length')) > MAX_NETWORK_DETAIL_BODY_BYTES) return TOO_LARGE;
-  if (xhr.responseType === '' || xhr.responseType === 'text') return captureBodyText(xhr.responseText, undefined, mime === FORM_MIME);
+  if (xhr.responseType === '' || xhr.responseType === 'text') return captureTypedText(xhr.responseText, undefined, mime);
   if (xhr.responseType === 'json' && xhr.response !== null) return captureBodyText(JSON.stringify(xhr.response));
   return UNAVAILABLE_BODY;
 }

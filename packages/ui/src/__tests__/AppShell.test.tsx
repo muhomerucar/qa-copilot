@@ -482,7 +482,8 @@ describe('AppShell — Dalga 8.3 maskelenmiş kanıt inceleyici, kategori filtre
     expect(detailPanel.textContent).not.toContain('ahmet.ornek@test.internal');
 
     // Detay panelindeki metne tıklamak üst satırın checkbox'ını kapatmamalı
-    await userEvent.click(screen.getByText('İstek başlıkları (maskelenmiş)'));
+    await userEvent.click(screen.getByRole('tab', { name: 'Başlıklar' }));
+    await userEvent.click(screen.getByText('İstek başlıkları'));
     expect(errCheckbox.checked).toBe(true);
 
     // Tek tıkla kopyalama maskelenmiş metin kopyalar

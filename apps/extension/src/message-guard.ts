@@ -6,6 +6,7 @@ import {
   FINDING_STEPS_MAX,
   FINDING_REVIEW_AI_DRAFT_MAX_CHARS,
   FindingReviewSchema,
+  MAX_NETWORK_DETAIL_BODY_BYTES,
   NetworkErrorSchema,
   NetworkRequestSchema,
   PageVitalsReportSchema,
@@ -35,6 +36,8 @@ export type GuardResult = { ok: true; msg: ExtensionRequestMessage } | { ok: fal
 
 /** Bir olay payload'ı için üst boyut (karakter); sayfa kontrollü veri sınırsız büyüyemesin. */
 const MAX_PAYLOAD_CHARS = 100_000;
+/** Ayrıntılı ağ kaydı iki tam gövde taşır; JSON bir karakteri en çok altı karakterle yazar. */
+const MAX_NETWORK_PAYLOAD_CHARS = MAX_PAYLOAD_CHARS + MAX_NETWORK_DETAIL_BODY_BYTES * 2 * 6;
 // JSON bir karakteri en çok altı karakterlik bir kaçışla yazar. Satır başına iki tırnak ve ayraç eklenir.
 const MAX_REPRODUCTION_PAYLOAD_CHARS = JSON.stringify({ preconditions: [], stepsToReproduce: [] }).length
   + (FINDING_PRECONDITIONS_MAX + FINDING_STEPS_MAX) * (FINDING_LINE_MAX * 6 + 3);
@@ -156,7 +159,7 @@ export function validateIncomingMessage(raw: unknown, sender: SenderLike, runtim
       return parsed.success ? { ok: true, msg: { type: msg.type, payload: parsed.data } } : { ok: false, reason: 'Geçersiz konsol hatası.' };
     }
     case 'PUSH_NETWORK_ERROR': {
-      if (tooLarge(msg.payload)) return { ok: false, reason: 'Payload çok büyük.' };
+      if (tooLarge(msg.payload, msg.captureId ? MAX_NETWORK_PAYLOAD_CHARS : undefined)) return { ok: false, reason: 'Payload çok büyük.' };
       const scope = CaptureIdSchema.safeParse(msg.captureId);
       const parsed = (scope.success && scope.data ? DetailedNetworkErrorSchema : BasicNetworkErrorSchema).safeParse(msg.payload);
       return scope.success && parsed.success
@@ -164,7 +167,7 @@ export function validateIncomingMessage(raw: unknown, sender: SenderLike, runtim
         : { ok: false, reason: 'Geçersiz ağ hatası.' };
     }
     case 'PUSH_NETWORK_REQUEST': {
-      if (tooLarge(msg.payload)) return { ok: false, reason: 'Payload çok büyük.' };
+      if (tooLarge(msg.payload, msg.captureId ? MAX_NETWORK_PAYLOAD_CHARS : undefined)) return { ok: false, reason: 'Payload çok büyük.' };
       const scope = CaptureIdSchema.safeParse(msg.captureId);
       const parsed = (scope.success && scope.data ? CapturedNetworkRequestSchema : BasicNetworkRequestSchema).safeParse(msg.payload);
       return scope.success && parsed.success

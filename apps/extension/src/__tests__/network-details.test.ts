@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_NETWORK_DETAIL_BODY_BYTES } from '@qa-copilot/core';
-import { captureRequestBody, collectNetworkDetails, isInCaptureScope, readNetworkText } from '../network-details.js';
+import { captureRequestBody, captureXhrResponse, collectNetworkDetails, isInCaptureScope, readNetworkText } from '../network-details.js';
 
 describe('ayrıntılı ağ yakalaması', () => {
   it('kayda yalnız etkin köken veya seçilen servis yolu girer', () => {
@@ -47,6 +47,37 @@ describe('ayrıntılı ağ yakalaması', () => {
       .resolves.toEqual({ state: 'unavailable' });
     const wide = new Response('ş'.repeat(MAX_NETWORK_DETAIL_BODY_BYTES));
     await expect(readNetworkText(wide)).resolves.toEqual({ state: 'too-large' });
+  });
+
+  it.each([
+    ['application/xml; charset=utf-8', '<durum>Hazır</durum>'],
+    ['application/soap+xml', '<durum>Hazır</durum>'],
+    ['text/html', '<h1>Sunucu hatası</h1>'],
+    ['text/json', '{"durum":"Hazır"}'],
+    ['application/problem+json', '{"title":"Hata"}'],
+    [null, '{"durum":"Hazır"}'],
+  ])('metin gövdesi okunur: %s', async (type, text) => {
+    const body = new TextEncoder().encode(text);
+    const response = new Response(body, { status: 500, headers: type ? { 'content-type': type } : {} });
+    await expect(readNetworkText(response)).resolves.toEqual({ state: 'captured', text });
+    const xhr = { status: 500, responseType: '', responseText: text, getResponseHeader: (name: string) => name === 'content-type' ? type : null };
+    expect(captureXhrResponse(xhr as unknown as XMLHttpRequest)).toEqual({ state: 'captured', text });
+  });
+
+  it('yanıtın karakter kümesi korunur; tanınmayan küme UTF-8 okunur', async () => {
+    const latin5 = new Response(new Uint8Array([0xde, 0x69, 0xfe, 0x6c, 0x69]), { headers: { 'content-type': 'text/plain; charset=iso-8859-9' } });
+    await expect(readNetworkText(latin5)).resolves.toEqual({ state: 'captured', text: 'Şişli' });
+    const unknown = new Response('Şişli', { headers: { 'content-type': 'text/plain; charset=yok-boyle' } });
+    await expect(readNetworkText(unknown)).resolves.toEqual({ state: 'captured', text: 'Şişli' });
+  });
+
+  it('negatif: ikili içerik türü bildirilse de bildirilmese de saklanmaz; boş yanıt boş sayılır', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]);
+    const unavailable = { state: 'unavailable' };
+    await expect(readNetworkText(new Response(png, { headers: { 'content-type': 'image/png' } }))).resolves.toEqual(unavailable);
+    await expect(readNetworkText(new Response(png))).resolves.toEqual(unavailable);
+    await expect(readNetworkText(new Response(new Uint8Array([0x61, 0, 0x62])))).resolves.toEqual(unavailable);
+    await expect(readNetworkText(new Response(new Uint8Array()))).resolves.toEqual({ state: 'empty' });
   });
 
   it('formun biçimi ne olursa olsun maskeli alanları taşır', async () => {

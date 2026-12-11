@@ -333,7 +333,7 @@ export function CaptureStep({
                           onChange={(event) => onNetworkRequestToggle(request.id, event.target.checked)}
                         />
                         <span className="qc-minw-0">
-                          <code>{request.method} {request.url}</code>
+                          <code className="qc-mono">{request.method} {request.url}</code>
                           <span className="qc-row-meta">
                             {request.status}, {formatEvidenceTime(request.timestamp)}
                             {request.durationMs !== undefined ? `, ${request.durationMs} ms` : ''}

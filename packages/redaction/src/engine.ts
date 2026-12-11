@@ -164,6 +164,15 @@ const CMD_JSON_SECRET_RE = new RegExp(
  */
 const COLON_SECRET_RE =
   /\b([\w.-]{0,64}(?:password|passwd|pwd|secret|sifre|şifre|parola))(:[ \t]*)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;&]+))/gi;
+/** XML/HTML öğesi: <sifre>x</sifre>, <ws:Token>x</ws:Token>. Kesik gövdede kapanış etiketi aranmaz. */
+const MARKUP_SECRET_RE = new RegExp(
+  `(<(?:[\\w-]{1,32}:)?${EMBEDDED_SECRET_KEY}(?:\\s[^<>]{0,256})?>(?:<!\\[CDATA\\[)?)([^<]+)`,
+  'gi',
+);
+/** Değeri öznitelikte duran HTML alanı: <input type="password" value="x">, <meta name="csrf-token" content="x"> */
+const MARKUP_FIELD_RE = /<(?:input|meta)\s[^<>]{1,2048}>/gi;
+const MARKUP_FIELD_NAME_RE = /\s(type|name|id)\s{0,8}=\s{0,8}["']?([\w.:[\]-]{1,128})/gi;
+const MARKUP_FIELD_VALUE_RE = /(\s(?:value|content)\s{0,8}=\s{0,8})(?:"([^"]+)"|'([^']+)'|([^\s"'>]+))/gi;
 /** Kırpılmış / ham metin HAR içindeki {"name":"Cookie","value":"..."} çiftleri */
 const HAR_NV_PAIR_RE = /("name"\s*:\s*"([^"\\]+)"\s*,\s*"value"\s*:\s*")((?:[^"\\]|\\.)+)(")/gi;
 const HAR_VN_PAIR_RE = /("value"\s*:\s*")((?:[^"\\]|\\.)+)("\s*,\s*"name"\s*:\s*"([^"\\]+)")/gi;
@@ -515,6 +524,24 @@ function redactTextInternal(
     if (val === "''" || val.includes('[REDACTED:')) return m;
     return `${head}'${vault.redact(val.slice(1, -1), 'JSON_SECRET', 'JSON_SECRET', location, 'Gizli alan değeri')}'`;
   });
+  if (out.includes('<')) {
+    out = out.replace(MARKUP_SECRET_RE, (m, head: string, val: string) => {
+      if (!val.trim() || val.includes('[REDACTED:')) return m;
+      const raw = val.endsWith(']]>') ? val.slice(0, -3) : val;
+      return `${head}${vault.redact(raw, 'JSON_SECRET', 'JSON_SECRET', location, 'Gizli alan değeri')}${val.slice(raw.length)}`;
+    });
+    out = out.replace(MARKUP_FIELD_RE, (field) => {
+      const sensitive = [...field.matchAll(MARKUP_FIELD_NAME_RE)].some(([, attribute, name]) => (
+        attribute!.toLowerCase() === 'type' ? name!.toLowerCase() === 'password' : isSensitiveJsonKey(name!)
+      ));
+      return sensitive ? field.replace(MARKUP_FIELD_VALUE_RE, (m, head: string, dq?: string, sq?: string, bare?: string) => {
+        const val = dq ?? sq ?? bare ?? '';
+        if (!val || val.includes('[REDACTED:')) return m;
+        const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : '';
+        return `${head}${quote}${vault.redact(val, 'JSON_SECRET', 'JSON_SECRET', location, 'Gizli alan değeri')}${quote}`;
+      }) : field;
+    });
+  }
   out = out.replace(CMD_JSON_SECRET_RE, (m, head: string, val: string, tail: string) => {
     if (val.includes('[REDACTED:')) return m;
     return `${head}${vault.redact(val, 'JSON_SECRET', 'JSON_SECRET', location, 'Gizli alan değeri')}${tail}`;
