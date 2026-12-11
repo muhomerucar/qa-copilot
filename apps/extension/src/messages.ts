@@ -6,7 +6,9 @@ import type {
   JiraIssueLinkInput,
   JiraSubmissionPayload,
   JiraTeamProvider,
+  RetestCapture,
   RetestListInput,
+  RetestReview,
   RetestSubmitInput,
 } from '@qa-copilot/jira-kit';
 import type {
@@ -16,11 +18,12 @@ import type {
   LlmGenerateDraftRequest,
   LlmSummarizeSessionRequest,
   LlmTestConnectionRequest,
+  ScreenshotTarget,
 } from '@qa-copilot/ui';
 
 export type ExtensionRequestMessage =
   | { type: 'GET_SESSION_STATE' }
-  | { type: 'START_SESSION' }
+  | { type: 'START_SESSION'; retestIssueKey?: string | undefined }
   | { type: 'STOP_SESSION' }
   | { type: 'DISCARD_SESSION' }
   | { type: 'GET_LIVE_NETWORK'; startedAt: string }
@@ -30,6 +33,11 @@ export type ExtensionRequestMessage =
   | { type: 'GET_SESSION_SCREENSHOTS' }
   | { type: 'REMOVE_SESSION_SCREENSHOT'; id: string }
   | { type: 'CAPTURE_BUG_NOW'; skipNewScreenshot?: boolean | undefined }
+  | { type: 'FINISH_RETEST' }
+  | { type: 'GET_PENDING_RETEST' }
+  | { type: 'SAVE_RETEST_EVIDENCE'; payload: { issueKey: string; bundle: EvidenceBundle } }
+  | { type: 'SAVE_RETEST_REVIEW'; payload: RetestReview }
+  | { type: 'CLEAR_PENDING_RETEST' }
   | { type: 'GET_PENDING_BUNDLE' }
   | { type: 'SAVE_PENDING_BUNDLE'; payload: EvidenceBundle }
   | { type: 'SAVE_FINDING_REVIEW'; payload: FindingReview }
@@ -143,7 +151,8 @@ export type JiraRpcResponse<T> =
 export type ExtensionBroadcastMessage =
   | { type: 'SESSION_UPDATED'; payload: LiveSessionSnapshot }
   | { type: 'BUG_CAPTURED'; payload: EvidenceBundle }
-  | { type: 'SCREENSHOT_CAPTURED'; payload: EvidenceFile; target: 'session' | 'bundle' };
+  | { type: 'SCREENSHOT_CAPTURED'; payload: EvidenceFile; target: ScreenshotTarget }
+  | { type: 'RETEST_CAPTURED'; payload: RetestCapture };
 
 /**
  * MAIN world yakalayıcı ile içerik betiği arasındaki olay adı. `window.postMessage` kullanılmaz: o kanal sayfanın

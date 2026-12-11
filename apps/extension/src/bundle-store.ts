@@ -5,6 +5,7 @@
 export {
   createBundleStore,
   createIndexedDbKv,
+  createRetestStore,
   createSessionScreenshotsStore,
   type KeyValueStore,
 } from '@qa-copilot/ui/finding-store';

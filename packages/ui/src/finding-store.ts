@@ -12,7 +12,14 @@ import {
   type FindingReview,
   type PendingFinding,
 } from '@qa-copilot/core';
-import { ModelBugDraftSchema } from '@qa-copilot/jira-kit';
+import {
+  MAX_RETEST_NOTE_CHARS,
+  ModelBugDraftSchema,
+  RetestEvidenceSchema,
+  RetestReviewSchema,
+  type PendingRetest,
+  type RetestReview,
+} from '@qa-copilot/jira-kit';
 import { redactEvidenceBundle, redactFindingReproduction, redactText, type RedactionOptions } from '@qa-copilot/redaction';
 
 /**
@@ -29,6 +36,8 @@ export interface KeyValueStore {
 
 const LATEST_KEY = 'latest_bundle_v1';
 const REVIEW_KEY = 'latest_finding_review_v1';
+const RETEST_KEY = 'latest_retest_v1';
+const RETEST_REVIEW_KEY = 'latest_retest_review_v1';
 const SESSION_SHOTS_KEY = 'session_screenshots_v1';
 /** `FindingReviewSchema.triageReasoning` üst sınırı. */
 const TRIAGE_MAX = 4000;
@@ -182,6 +191,59 @@ export function createBundleStore(
         await kv.delete(LATEST_KEY);
         currentId = null;
         await kv.delete(REVIEW_KEY);
+      });
+    },
+  };
+}
+
+/**
+ * Yarım kalan yeniden test. Bulgudan ayrı anahtarda durur: ikisi birbirinin üzerine yazmaz (docs/18 §4.2).
+ * Büyük kanıt ile sık değişen girdiler ayrı yazılır; farklı hatalara aitlerse kanıt geçerlidir.
+ */
+export function createRetestStore(
+  kv: KeyValueStore,
+  getOptions: () => Promise<Pick<RedactionOptions, 'customRules'>> = async () => ({}),
+) {
+  const enqueue = createQueue();
+  async function read<T>(key: string, schema: { safeParse(raw: unknown): { success: true; data: T } | { success: false } }) {
+    const raw = await kv.get(key);
+    if (raw == null) return null;
+    const parsed = schema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    await kv.delete(key);
+    return null;
+  }
+  return {
+    saveEvidence(issueKey: string, bundle: EvidenceBundle): Promise<void> {
+      return enqueue(async () => {
+        const { sanitized } = redactEvidenceBundle(bundle, await getOptions());
+        await kv.set(RETEST_KEY, { issueKey, bundle: sanitized });
+      });
+    },
+    saveReview(review: RetestReview): Promise<void> {
+      return enqueue(async () => {
+        // Maskeleme metni uzatabilir: sınır maskeden sonra uygulanır, yoksa okumada şema reddeder
+        const note = redactText(review.note, await getOptions()).sanitized.slice(0, MAX_RETEST_NOTE_CHARS);
+        await kv.set(RETEST_REVIEW_KEY, { ...review, note });
+      });
+    },
+    load(): Promise<PendingRetest | null> {
+      return enqueue(async () => {
+        const evidence = await read(RETEST_KEY, RetestEvidenceSchema);
+        const review = await read(RETEST_REVIEW_KEY, RetestReviewSchema);
+        const issueKey = evidence?.issueKey ?? review?.issueKey;
+        if (!issueKey) return null;
+        return {
+          issueKey,
+          ...(evidence ? { bundle: evidence.bundle } : {}),
+          ...(review?.issueKey === issueKey ? { review } : {}),
+        };
+      });
+    },
+    clear(): Promise<void> {
+      return enqueue(async () => {
+        await kv.delete(RETEST_KEY);
+        await kv.delete(RETEST_REVIEW_KEY);
       });
     },
   };

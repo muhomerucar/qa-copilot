@@ -493,6 +493,12 @@ export interface ExtensionSessionData {
   tabTitle?: string;
   tabUrl?: string;
   startedAt?: string;
+  /** Kayıt bu Jira hatasının yeniden testi içinse dolu; topladığı kanıt bulguya karışmaz (docs/18). */
+  retest?: {
+    issueKey: string;
+    /** Kayıttan önce bulgunun bağlı olduğu sekme: yeniden test bitince geri gelir. */
+    findingTab: CaptureTabFields;
+  };
   steps: UserStep[];
   networkErrors: NetworkError[];
   networkRequests: NetworkRequest[];
@@ -524,6 +530,18 @@ export const DEFAULT_SESSION_DATA: ExtensionSessionData = {
   pageVitals: [],
   requestTimings: [],
 };
+
+export type CaptureTabFields = Pick<ExtensionSessionData, 'tabId' | 'tabTitle' | 'tabUrl' | 'tabContext'>;
+
+export function pickCaptureTab({ tabId, tabTitle, tabUrl, tabContext }: ExtensionSessionData): CaptureTabFields {
+  if (tabId === undefined) return {};
+  return { tabId, ...(tabTitle ? { tabTitle } : {}), ...(tabUrl ? { tabUrl } : {}), ...(tabContext ? { tabContext } : {}) };
+}
+
+/** Yeniden test bitti ya da silindi: oturum boşalır, yarım bulgu kendi sekmesine bağlı kalır. */
+export function endedRetestSession(session: ExtensionSessionData): ExtensionSessionData {
+  return { ...DEFAULT_SESSION_DATA, ...session.retest?.findingTab };
+}
 
 /** Canlı incelemede seçilen çağrı, yeni kayıt geldikçe tamponun dışına itilmez. */
 export function keepLiveNetworkRequest(session: ExtensionSessionData, request: NetworkRequest): NetworkRequest[] {

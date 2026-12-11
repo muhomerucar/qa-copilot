@@ -8,9 +8,11 @@ import {
   JiraIssueLinkInputSchema,
   JiraSubmissionPayloadSchema,
   JiraTeamProviderSchema,
+  RetestEvidenceSchema,
   RetestIssueKeyInputSchema,
   RetestListInputSchema,
   RetestProjectKeySchema,
+  RetestReviewSchema,
   RetestSubmitInputSchema,
 } from '@qa-copilot/jira-kit';
 import { LlmConnectionTargetSchema, LlmRequestIdSchema, LlmTestConnectionRequestSchema } from '@qa-copilot/ui/llm-runtime';
@@ -49,7 +51,7 @@ const JiraDataCenterConnectionSchema = JiraConnectionSettingsSchema.extend({ tar
 
 export const PANEL_MESSAGE_SCHEMAS = {
   GET_SESSION_STATE: bare('GET_SESSION_STATE'),
-  START_SESSION: z.object({ type: z.literal('START_SESSION') }).strict(),
+  START_SESSION: z.object({ type: z.literal('START_SESSION'), retestIssueKey: JiraIssueKeySchema.optional() }).strict(),
   STOP_SESSION: bare('STOP_SESSION'),
   DISCARD_SESSION: bare('DISCARD_SESSION'),
   GET_LIVE_NETWORK: z.object({ type: z.literal('GET_LIVE_NETWORK'), startedAt: z.string().datetime() }).strict(),
@@ -65,6 +67,11 @@ export const PANEL_MESSAGE_SCHEMAS = {
   CAPTURE_BUG_NOW: z
     .object({ type: z.literal('CAPTURE_BUG_NOW'), skipNewScreenshot: z.boolean().optional() })
     .strict(),
+  FINISH_RETEST: bare('FINISH_RETEST'),
+  GET_PENDING_RETEST: bare('GET_PENDING_RETEST'),
+  SAVE_RETEST_EVIDENCE: z.object({ type: z.literal('SAVE_RETEST_EVIDENCE'), payload: RetestEvidenceSchema }).strict(),
+  SAVE_RETEST_REVIEW: z.object({ type: z.literal('SAVE_RETEST_REVIEW'), payload: RetestReviewSchema }).strict(),
+  CLEAR_PENDING_RETEST: bare('CLEAR_PENDING_RETEST'),
   GET_PENDING_BUNDLE: bare('GET_PENDING_BUNDLE'),
   CLEAR_PENDING_BUNDLE: bare('CLEAR_PENDING_BUNDLE'),
   FOCUS_RECORDED_TAB: bare('FOCUS_RECORDED_TAB'),

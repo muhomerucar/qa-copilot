@@ -6,7 +6,8 @@ import {
   type EvidenceBundle,
   type FindingReview,
 } from '@qa-copilot/core';
-import { createBundleStore, type KeyValueStore } from '../finding-store.js';
+import type { RetestReview } from '@qa-copilot/jira-kit';
+import { createBundleStore, createRetestStore, type KeyValueStore } from '../finding-store.js';
 
 /** v0.4.1 G1/G2: depoya yazılan düzenlemenin tamamı maskelenir ve şemaya sığar; geçersizse yazılmaz. */
 function memoryKv(): KeyValueStore & { data: Map<string, unknown> } {
@@ -187,5 +188,69 @@ describe('createBundleStore.saveReview — saklanan AI taslağı', () => {
 
   it('şema: kapsam anahtarı 16 haneli onaltılık değilse kayıt reddedilir', () => {
     expect(FindingReviewSchema.safeParse({ ...base, aiDraft: { ...aiDraft(), scopeKey: '<img>' } }).success).toBe(false);
+  });
+});
+
+describe('yarım yeniden testin saklanması', () => {
+  const retestReview: RetestReview = {
+    issueKey: 'QA-412',
+    retestId: 'a1b2c3d4',
+    testedAt: '2026-12-11T16:40:00.000Z',
+    outcome: 'fixed',
+    note: `Müşteri ${TCKN}, sipariş ${ORDER}`,
+    steps: true,
+    requestIds: [],
+    uploaded: ['yeniden-test-a1b2c3d4-1.png'],
+    commentAttempted: false,
+  };
+  const retestBundle: EvidenceBundle = {
+    ...bundle,
+    id: 'b-retest',
+    steps: [{ id: 's1', timestamp: '10:00:01', action: 'input', label: `Müşteri alanına '${EMAIL}' değeri girildi` }],
+  };
+
+  it('kanıt ve girdiler maskelenerek saklanır; bulguyla birbirini ezmez', async () => {
+    const kv = memoryKv();
+    const findings = createBundleStore(kv);
+    const retests = createRetestStore(kv);
+    await findings.save(bundle);
+    await retests.saveEvidence('QA-412', retestBundle);
+    await retests.saveReview(retestReview);
+    const raw = JSON.stringify([...kv.data]);
+    expect(raw).not.toContain(EMAIL);
+    expect(raw).not.toContain(TCKN);
+    expect(raw).toContain(ORDER);
+
+    const pending = await retests.load();
+    expect(pending).toMatchObject({ issueKey: 'QA-412', bundle: { id: 'b-retest' }, review: { outcome: 'fixed' } });
+    await findings.clear();
+    expect(await retests.load()).toEqual(pending);
+    await findings.save(bundle);
+    await retests.clear();
+    expect(await retests.load()).toBeNull();
+    expect((await findings.loadLatest())?.id).toBe(bundle.id);
+  });
+
+  it('başka hataya ait girdi kanıta karışmaz; bozuk kayıt okunmaz', async () => {
+    const kv = memoryKv();
+    const retests = createRetestStore(kv);
+    await retests.saveReview({ ...retestReview, issueKey: 'QA-1' });
+    expect(await retests.load()).toMatchObject({ issueKey: 'QA-1', review: { issueKey: 'QA-1' } });
+    await retests.saveEvidence('QA-412', retestBundle);
+    const pending = await retests.load();
+    expect(pending?.issueKey).toBe('QA-412');
+    expect(pending?.review).toBeUndefined();
+
+    kv.data.set('latest_retest_v1', { issueKey: 'QA-412', bundle: { id: 1 } });
+    expect((await retests.load())?.bundle).toBeUndefined();
+    expect(kv.data.has('latest_retest_v1')).toBe(false);
+  });
+
+  it('maskeyle uzayan en uzun not yine okunur', async () => {
+    const retests = createRetestStore(memoryKv());
+    await retests.saveReview({ ...retestReview, note: `${TCKN} `.repeat(166).padEnd(2000, 'x') });
+    const note = (await retests.load())?.review?.note;
+    expect(note).toHaveLength(2000);
+    expect(note).not.toContain(TCKN);
   });
 });

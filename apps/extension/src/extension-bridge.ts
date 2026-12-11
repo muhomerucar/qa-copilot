@@ -24,6 +24,8 @@ import {
   ExecutionStatusNameSchema,
   ExecutionStatusesSchema,
   ExecutionTestsResultSchema,
+  PendingRetestSchema,
+  RetestCaptureSchema,
   RetestIssueDetailSchema,
   RetestIssuesResultSchema,
   RetestStatusCatalogSchema,
@@ -57,6 +59,7 @@ import {
   type LlmSummarizeSessionResponse,
   type LlmTestConnectionRequest,
   type LlmTestConnectionResponse,
+  type ScreenshotTarget,
   type UiPreferences,
 } from '@qa-copilot/ui';
 import { PROVIDER_PRESETS, resolveLlmEndpointForPermission } from '@qa-copilot/ui/llm-runtime';
@@ -614,10 +617,13 @@ export function createExtensionHostBridge(): HostBridge {
       }
     },
 
-    async startSession(): Promise<LiveSessionSnapshot> {
+    async startSession(retestIssueKey?: string): Promise<LiveSessionSnapshot> {
       await ensureHostPermission();
       try {
-        const res = await sendRuntimeMessage<LiveSessionSnapshot>({ type: 'START_SESSION' });
+        const res = await sendRuntimeMessage<LiveSessionSnapshot>({
+          type: 'START_SESSION',
+          ...(retestIssueKey ? { retestIssueKey } : {}),
+        });
         return res ?? { ...EMPTY_SNAPSHOT, recording: true };
       } catch {
         return EMPTY_SNAPSHOT;
@@ -752,6 +758,39 @@ export function createExtensionHostBridge(): HostBridge {
       }
     },
 
+    retest: {
+      async finish() {
+        await sendRuntimeMessage({ type: 'FINISH_RETEST' });
+      },
+      onCaptured(listener) {
+        if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return () => {};
+        const handler = (msg: ExtensionBroadcastMessage) => {
+          if (msg?.type !== 'RETEST_CAPTURED') return;
+          const parsed = RetestCaptureSchema.safeParse(msg.payload);
+          if (parsed.success) listener(parsed.data);
+        };
+        chrome.runtime.onMessage.addListener(handler);
+        return () => chrome.runtime.onMessage.removeListener(handler);
+      },
+      async load() {
+        const parsed = PendingRetestSchema.safeParse(
+          await sendRuntimeMessage<unknown>({ type: 'GET_PENDING_RETEST' }).catch(() => null),
+        );
+        return parsed.success ? parsed.data : null;
+      },
+      async saveEvidence(issueKey, bundle) {
+        const saved = await sendRuntimeMessage<boolean>({ type: 'SAVE_RETEST_EVIDENCE', payload: { issueKey, bundle } });
+        if (!saved) throw new Error('Yeniden test kanıtı kaydedilemedi.');
+      },
+      async saveReview(review) {
+        const saved = await sendRuntimeMessage<boolean>({ type: 'SAVE_RETEST_REVIEW', payload: review });
+        if (!saved) throw new Error('Yeniden test sonucu kaydedilemedi.');
+      },
+      async clear() {
+        await sendRuntimeMessage({ type: 'CLEAR_PENDING_RETEST' });
+      },
+    },
+
     subscribeSessionUpdates(listener: (snapshot: LiveSessionSnapshot) => void): () => void {
       if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return () => {};
       const handler = (msg: ExtensionBroadcastMessage) => {
@@ -773,7 +812,7 @@ export function createExtensionHostBridge(): HostBridge {
     },
 
     subscribeScreenshotCaptured(
-      listener: (event: { file: EvidenceFile; target: 'session' | 'bundle' }) => void,
+      listener: (event: { file: EvidenceFile; target: ScreenshotTarget }) => void,
     ): () => void {
       if (typeof chrome === 'undefined' || !chrome.runtime?.onMessage) return () => {};
       const handler = (msg: ExtensionBroadcastMessage) => {

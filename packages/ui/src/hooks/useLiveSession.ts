@@ -214,6 +214,7 @@ export function useLiveSession({
     const unsubShot = bridge.subscribeScreenshotCaptured?.(({ file, target }) => {
       if (lastAppliedShotIdRef.current === file.id) return;
       lastAppliedShotIdRef.current = file.id;
+      if (target === 'retest') return addLiveScreenshot(file);
       if (target === 'bundle' || bundleRef.current !== null) {
         let addedCount = 0;
         let wasDuplicate = false;
@@ -245,26 +246,27 @@ export function useLiveSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridge]);
 
-  async function handleStartLiveSession() {
+  /** Yeniden test kaydının uyarısı bulgu sekmesinde görünmez: bildirim olarak verilir. */
+  function alertUser(text: string, tone: InlineAlertState['tone'], retest = Boolean(liveSession.retestIssueKey)) {
+    if (retest) notify(text);
+    else setInlineAlert({ text, tone });
+  }
+
+  async function handleStartLiveSession(retestIssueKey?: string) {
     if (!bridge.startSession) return;
-    setInlineAlert(null);
+    if (!retestIssueKey) setInlineAlert(null);
+    const retest = Boolean(retestIssueKey);
     try {
-      const snap = await bridge.startSession();
+      const snap = await bridge.startSession(retestIssueKey);
       setLiveSession(snap);
       setLiveScreenshots([]);
-      if (!snap.recording) {
-        setInlineAlert({
-          text: 'Canlı kayıt başlatılamadı; aktif sekmeyi kontrol edip tekrar dene.',
-          tone: 'warn',
-        });
+      if (!snap.recording || snap.retestIssueKey !== retestIssueKey) {
+        alertUser('Canlı kayıt başlatılamadı; aktif sekmeyi kontrol edip tekrar dene.', 'warn', retest);
         return;
       }
       notify('Canlı kayıt başladı — normal testine devam edebilirsin');
     } catch {
-      setInlineAlert({
-        text: 'Canlı kayıt başlatılamadı; eklenti iznini veya aktif sekmeyi kontrol et.',
-        tone: 'danger',
-      });
+      alertUser('Canlı kayıt başlatılamadı; eklenti iznini veya aktif sekmeyi kontrol et.', 'danger', retest);
     }
   }
 
@@ -278,16 +280,10 @@ export function useLiveSession({
       if (granted) {
         notify('Site erişim izni verildi');
       } else {
-        setInlineAlert({
-          text: `Site erişim izni verilmedi; görüntü için ${captureShortcutLabel()} kısayolunu kullan.`,
-          tone: 'warn',
-        });
+        alertUser(`Site erişim izni verilmedi; görüntü için ${captureShortcutLabel()} kısayolunu kullan.`, 'warn');
       }
     } catch {
-      setInlineAlert({
-        text: `Site erişim izni istenemedi; görüntü için ${captureShortcutLabel()} kısayolunu kullan.`,
-        tone: 'warn',
-      });
+      alertUser(`Site erişim izni istenemedi; görüntü için ${captureShortcutLabel()} kısayolunu kullan.`, 'warn');
     }
   }
 
@@ -296,6 +292,12 @@ export function useLiveSession({
     stoppingRef.current = true;
     setInlineAlert(null);
     try {
+      if (liveSession.retestIssueKey) {
+        // Yeniden test bulgu paketine dönüşmez: arka plan kendi yerine yazıp `retest.onCaptured` ile bildirir
+        await bridge.retest?.finish();
+        notify('Kayıt durduruldu; kanıtlar incelemeye hazır');
+        return;
+      }
       const snap = await bridge.stopSession();
       setLiveSession(snap);
       const hasCapturedData =
@@ -328,7 +330,7 @@ export function useLiveSession({
       }
       notify('Canlı kayıt durduruldu');
     } catch {
-      setInlineAlert({ text: 'Kayıt durdurulurken bağlantı hatası oluştu.', tone: 'warn' });
+      alertUser('Kayıt durdurulurken bağlantı hatası oluştu.', 'warn');
     } finally {
       stoppingRef.current = false;
     }
@@ -344,7 +346,7 @@ export function useLiveSession({
       setLiveScreenshots([]);
       notify('Kayıt silindi');
     } catch {
-      setInlineAlert({ text: 'Kayıt silinemedi; tekrar dene.', tone: 'warn' });
+      alertUser('Kayıt silinemedi; tekrar dene.', 'warn');
     } finally {
       stoppingRef.current = false;
     }

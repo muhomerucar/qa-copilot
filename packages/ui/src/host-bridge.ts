@@ -26,9 +26,12 @@ import type {
   JiraSubmissionResult,
   JiraUserIdentity,
   JiraTeamProvider,
+  PendingRetest,
+  RetestCapture,
   RetestIssueDetail,
   RetestIssuesResult,
   RetestListInput,
+  RetestReview,
   RetestStatusCatalog,
   RetestSubmitInput,
   RetestSubmitResult,
@@ -76,6 +79,8 @@ export interface LiveSessionSnapshot {
   untrackedCount?: number;
   /** Canlı oturumda biriktirilmiş ekran görüntüsü sayısı (IndexedDB deposuyla senkron). */
   screenshotsCount?: number;
+  /** Kayıt bulgu için değil, bu Jira kaydının yeniden testi için (docs/18). */
+  retestIssueKey?: string;
   /** Bu oturumda en çok hata veren servisler (Ayarlar'da "izle" önerisi olarak gösterilir). */
   errorHosts?: HostCount[];
   startedAt?: string;
@@ -264,6 +269,19 @@ export interface LlmHostBridge {
   testConnection(req: LlmTestConnectionRequest, candidateApiKey?: string): Promise<LlmTestConnectionResponse>;
 }
 
+export type ScreenshotTarget = 'session' | 'bundle' | 'retest';
+
+/** Yeniden test kaydı ve yarım kalan yeniden testin saklanması (bulgudan ayrı). */
+export interface RetestRecordingBridge {
+  /** Süren yeniden test kaydını bitirir; sonuç `onCaptured` ile gelir. */
+  finish(): Promise<void>;
+  onCaptured(listener: (capture: RetestCapture) => void): () => void;
+  load(): Promise<PendingRetest | null>;
+  saveEvidence(issueKey: string, bundle: EvidenceBundle): Promise<void>;
+  saveReview(review: RetestReview): Promise<void>;
+  clear(): Promise<void>;
+}
+
 /**
  * HostBridge — Mimari Sınır Sözleşmesi
  * packages/ui hiçbir zaman doğrudan chrome.* veya doğrudan harici API çağırmaz.
@@ -279,7 +297,8 @@ export interface HostBridge {
 
   // Canlı Web Kayıt Köprüsü (Extension modunda aktiftir)
   getSessionState?(): Promise<LiveSessionSnapshot>;
-  startSession?(): Promise<LiveSessionSnapshot>;
+  /** `retestIssueKey` verilirse kayıt o hatanın yeniden testine aittir; açık bulguya dokunmaz. */
+  startSession?(retestIssueKey?: string): Promise<LiveSessionSnapshot>;
   stopSession?(): Promise<LiveSessionSnapshot>;
   /** Süren kaydı durdurur ve topladıklarını siler; yanıt gelmezse hata fırlatır. */
   discardSession?(): Promise<LiveSessionSnapshot>;
@@ -318,8 +337,10 @@ export interface HostBridge {
   subscribeSessionUpdates?(listener: (snapshot: LiveSessionSnapshot) => void): () => void;
   subscribeBugCaptured?(listener: (bundle: EvidenceBundle) => void): () => void;
   subscribeScreenshotCaptured?(
-    listener: (event: { file: EvidenceFile; target: 'session' | 'bundle' }) => void,
+    listener: (event: { file: EvidenceFile; target: ScreenshotTarget }) => void,
   ): () => void;
+
+  retest?: RetestRecordingBridge;
 
   // Ekip Yapılandırması, Canlı LLM & Opsiyonel Jira Aktarım Köprüsü
   loadTeamConfig?(): TeamConfig | null;
