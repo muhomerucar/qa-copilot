@@ -459,8 +459,8 @@ Kullanıcının yeni sürüm için verdiği maddeler. Sürüm notu: [docs/surum-
 - Bütçe: Side Panel toplam JS'inde yaklaşık 5 KB pay kaldı; yeni özellikten önce yer açılmalı.
 - Açık: gerçek Xray Data Center, kurumsal Jira ve Gemini dışındaki AI sağlayıcılarında canlı doğrulama.
 
-## v0.5.0 sonrası (yayın bekliyor)
+## v0.5.1 kapsamı (11 Aralık 2026)
 
-- Kayıt sırasında her servisin istek ve yanıt başlıkları, sorgu parametreleri ve gövdeleri ayar gerektirmeden görünür (docs/14). "Ağ ayrıntılarını kaydet" kutusu, köken kapsamı ve servis listesi kaldırıldı; gövde sınırı 32 → 128 KiB.
+- Kayıt sırasında her servisin istek ve yanıt başlıkları, sorgu parametreleri ve gövdeleri ayar gerektirmeden görünür (docs/14, `e3b28ab`). "Ağ ayrıntılarını kaydet" kutusu, köken kapsamı ve servis listesi kaldırıldı; gövde sınırı 32 → 128 KiB.
 - AI istemi: hatada gövdelerin ilk 2.000 karakteri gider, başarılı çağrının gövdesi gitmez (`PROMPT_VERSION` 1.5.0).
 - Bilinen sınır: tarayıcının eklediği başlıklar ve iframe çağrıları görünmez; `chrome.webRequest` izni gerekir.

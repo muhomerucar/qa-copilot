@@ -34,7 +34,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-007c85" alt="Lisans: MIT"></a>
 </p>
 
-**Son sürüm: [v0.5.0](docs/surum-notlari/v0.5.0.md).** Yazdığın değerler adımlarda görünür, görseli yakınlaştırarak düzenler, ağ isteklerinde arama yapar ve Xray koşumuna yorum ekleyebilirsin.
+**Son sürüm: [v0.5.1](docs/surum-notlari/v0.5.1.md).** Kayıt sırasında her isteğin başlıklarını ve gövdesini, Network sekmesini açmadan eklentide görürsün.
 
 Pilot öncesi aşamada. Her değişiklik otomatik testlerden, erişilebilirlik ve gizlilik kapılarından geçer; eklenti, testlerde Chromium'a yüklenip uçtan uca sınanır. Henüz canlı ortamda denenmeyenler gerçek bir Jira ve Xray sunucusu ile Google Gemini dışındaki bulut AI sağlayıcılarıdır; tam liste [Bilinen sınırlar](docs/gelistirici-rehberi.md#bilinen-sınırlar) bölümünde, eski sürümler [sürüm notlarında](docs/surum-notlari/).
 
@@ -52,7 +52,7 @@ Web demosunda **Örnek vakayla dene** düğmesini seç. Tüm veriler kendi taray
   </picture>
 </p>
 
-**Yakala** adımında eklenti test ettiğin sekmedeki tıklamaları, API isteklerini ve konsol hatalarını kaydeder; web paneline dosya da bırakabilirsin. **Kontrol Et** adımında hassas veriler otomatik maskelenir. **Bulgu Kaydı** başlık, adımlar, beklenen ve gerçekleşen sonuçla hazır gelir.
+**Yakala** adımında eklenti test ettiğin sekmedeki tıklamaları, başlık ve gövdeleriyle API isteklerini ve konsol hatalarını kaydeder; web paneline dosya da bırakabilirsin. **Kontrol Et** adımında hassas veriler otomatik maskelenir. **Bulgu Kaydı** başlık, adımlar, beklenen ve gerçekleşen sonuçla hazır gelir.
 
 <details>
 <summary>Her adımda neler var?</summary>
