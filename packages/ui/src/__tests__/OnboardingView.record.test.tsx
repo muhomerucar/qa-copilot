@@ -7,20 +7,15 @@ import { OnboardingView, type OnboardingViewProps } from '../components/Onboardi
 
 afterEach(cleanup);
 
+type LivePanel = OnboardingViewProps['livePanel'];
+
 const idle = { recording: false, stepsCount: 0, errorsCount: 0, noiseFilteredCount: 0 };
 const live = { ...idle, recording: true, startedAt: new Date().toISOString() };
 
-function props(over: Partial<OnboardingViewProps> = {}): OnboardingViewProps {
+function props({ session = idle, networkInspector, ...over }: Partial<OnboardingViewProps & LivePanel> = {}): OnboardingViewProps {
   return {
     isExtension: true,
-    liveSession: idle,
-    liveScreenshots: [],
-    capturingLive: false,
-    onCaptureScreenshot: undefined,
-    onFocusTab: undefined,
-    onRemoveScreenshot: undefined,
-    onCaptureBug: vi.fn(),
-    onStopLive: vi.fn(),
+    livePanel: { session, capturing: false, onCapture: vi.fn(), onStop: vi.fn(), networkInspector },
     onStartLive: vi.fn(),
     isDragOver: false,
     onDragOverChange: vi.fn(),
@@ -50,12 +45,12 @@ describe('Kaydı başlat düğmesi (eklenti ilk açılış)', () => {
     const { rerender, unmount } = render(<OnboardingView {...p} />);
     await user.click(screen.getByRole('button', { name: 'Kaydı başlat' }));
     expect(p.onStartLive).toHaveBeenCalledTimes(1);
-    rerender(<OnboardingView {...p} liveSession={live} />);
+    rerender(<OnboardingView {...p} livePanel={props({ session: live }).livePanel} />);
     expect(document.querySelector('.qc-live-dot')).toHaveClass('is-new');
     unmount();
 
     // Kayıt zaten açıkken panel yeniden açıldı: başlatma anı yaşanmadı, yanma anı da oynamaz
-    render(<OnboardingView {...props({ liveSession: live })} />);
+    render(<OnboardingView {...props({ session: live })} />);
     expect(document.querySelector('.qc-live-dot')).not.toBeNull();
     expect(document.querySelector('.qc-live-dot')).not.toHaveClass('is-new');
   });
@@ -68,7 +63,7 @@ describe('Kaydı başlat düğmesi (eklenti ilk açılış)', () => {
 
 describe('Kayıt sürerken başka kanıt açılmaz', () => {
   it('örnek vaka ve dosya alanı gizlenir; kayıt durunca geri gelir', () => {
-    const { rerender } = render(<OnboardingView {...props({ liveSession: live })} />);
+    const { rerender } = render(<OnboardingView {...props({ session: live })} />);
     expect(screen.queryByRole('button', { name: 'Örnek vakayla dene' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Dosya seç' })).toBeNull();
     rerender(<OnboardingView {...props()} />);
@@ -81,7 +76,7 @@ describe('Ağ kaydı ayar gerektirmez', () => {
   it('kayıttan önce işaretlenecek kutu yoktur; kayıt sürerken çağrı listesi panelde gelir', () => {
     const { rerender } = render(<OnboardingView {...props({ networkInspector: <div>canlı ağ</div> })} />);
     expect(screen.queryByRole('checkbox')).toBeNull();
-    rerender(<OnboardingView {...props({ networkInspector: <div>canlı ağ</div>, liveSession: live })} />);
+    rerender(<OnboardingView {...props({ networkInspector: <div>canlı ağ</div>, session: live })} />);
     expect(screen.getByText('canlı ağ')).toBeInTheDocument();
   });
 });

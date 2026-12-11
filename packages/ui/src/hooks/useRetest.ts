@@ -1,31 +1,38 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collectBrowserEnvironment,
   MAX_BUNDLE_SCREENSHOTS,
+  type EvidenceBundle,
   type EvidenceFile,
   type NavigatorLike,
 } from '@qa-copilot/core';
 import {
+  bytesToBase64,
+  createRetestZip,
   formatRetestComment,
   RetestError,
   RetestIssueKeyInputSchema,
   RetestProjectKeySchema,
   RetestSubmitInputSchema,
+  retestLogsFilename,
   retestScreenshotFilename,
   type JiraProjectSummary,
+  type PendingRetest,
   type RetestAttachmentResult,
   type RetestCommentStatus,
   type RetestIssueDetail,
   type RetestIssueSummary,
   type RetestOutcome,
+  type RetestReview,
   type RetestStatusCatalog,
   type RetestSubmitResult,
 } from '@qa-copilot/jira-kit';
-import { redactText, type RedactionOptions } from '@qa-copilot/redaction';
+import { countMaskedValues, redactEvidenceBundle, redactText, type RedactionOptions } from '@qa-copilot/redaction';
 import { screenshotIssueMessage } from '../capture-hints.js';
-import { type HostBridge, type JiraConnectionSettings, type UiPreferences } from '../host-bridge.js';
+import type { HostBridge, JiraConnectionSettings, LiveSessionSnapshot, UiPreferences } from '../host-bridge.js';
 
 const PNG_PREFIX = 'data:image/png;base64,';
+const STORE_FAILED = 'Yeniden test bu cihazda saklanamadı; paneli kapatmadan gönder.';
 const formatByteNumber = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
 
 export function formatRetestByteLimit(bytes: number): string {
@@ -45,9 +52,33 @@ function newRetestId(): string {
   return crypto.randomUUID().replace(/-/g, '').slice(0, 8);
 }
 
-export interface RetestScreenshot extends EvidenceFile {
-  attachmentState?: 'confirmed' | 'missing' | undefined;
+/** Canlı kayıt olmadan (yalnız görüntüyle) başlayan yeniden testin kanıtı. */
+function emptyEvidence(): EvidenceBundle {
+  return {
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    channel: 'web',
+    environment: { platform: 'web' },
+    steps: [],
+    networkErrors: [],
+    consoleErrors: [],
+    files: [],
+    noiseFilteredCount: 0,
+  };
 }
+
+const isShot = (file: EvidenceFile) => file.kind === 'screenshot' && Boolean(file.dataUrl?.startsWith(PNG_PREFIX));
+
+function urlPath(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
+/** Panele ulaşan yeniden test: az önce biten kayıt (`captured`) ya da saklanmış yarım test. */
+type IncomingRetest = PendingRetest & { captured?: boolean };
 
 export interface UseRetestParams {
   bridge: HostBridge;
@@ -56,6 +87,7 @@ export interface UseRetestParams {
   onChangePrefs: (updater: (prev: UiPreferences) => UiPreferences) => void;
   teamProjects?: { projectKey: string }[] | undefined;
   active: boolean;
+  session?: LiveSessionSnapshot | undefined;
 }
 
 export function useRetest({
@@ -65,7 +97,10 @@ export function useRetest({
   onChangePrefs,
   teamProjects,
   active,
+  session,
 }: UseRetestParams) {
+  const canRecord = Boolean(bridge.retest && bridge.startSession);
+  const recordingKey = session?.recording ? session.retestIssueKey : undefined;
   const connectionReady = prefs.jiraTarget === 'data-center' && Boolean(prefs.jiraBaseUrl.trim());
   const conn = useMemo<JiraConnectionSettings>(
     () => ({
@@ -303,7 +338,13 @@ export function useRetest({
   const [testedAt, setTestedAt] = useState<string>(() => new Date().toISOString());
   const [outcome, setOutcome] = useState<RetestOutcome | null>(null);
   const [note, setNote] = useState('');
-  const [screenshots, setScreenshots] = useState<RetestScreenshot[]>([]);
+  const [stage, setStage] = useState<'test' | 'result'>('result');
+  const [evidence, setEvidence] = useState<EvidenceBundle | null>(null);
+  const [includeSteps, setIncludeSteps] = useState(true);
+  /** undefined: sonuca göre; düzelmiş hatada alakasız bir hata yorumu çelişkili gösterirdi. */
+  const [errorsChoice, setErrorsChoice] = useState<boolean>();
+  const [requestIds, setRequestIds] = useState<string[]>([]);
+  const [attachmentStates, setAttachmentStates] = useState<Record<string, RetestAttachmentResult['status']>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'capture' | 'submit' | null>(null);
   const [permissionNeeded, setPermissionNeeded] = useState(false);
@@ -321,7 +362,11 @@ export function useRetest({
     setTestedAt(new Date().toISOString());
     setOutcome(null);
     setNote('');
-    setScreenshots([]);
+    setEvidence(null);
+    setIncludeSteps(true);
+    setErrorsChoice(undefined);
+    setRequestIds([]);
+    setAttachmentStates({});
     setEditingId(null);
     setSubmitError('');
     setConfirmedFiles(new Set());
@@ -332,6 +377,111 @@ export function useRetest({
     setSavedResult(null);
     setUnconfirmedHint(false);
   }, []);
+
+  // undefined: saklanan yeniden test henüz okunmadı
+  const [incoming, setIncoming] = useState<IncomingRetest | null | undefined>(bridge.retest ? undefined : null);
+  const [incomingError, setIncomingError] = useState('');
+  const [incomingTick, setIncomingTick] = useState(0);
+  const savedEvidence = useRef<EvidenceBundle | null>(null);
+  const savedReview = useRef('');
+
+  useEffect(() => {
+    const retest = bridge.retest;
+    if (!retest) return undefined;
+    let alive = true;
+    const unsubscribe = retest.onCaptured(({ issueKey, bundle }) =>
+      setIncoming({ issueKey, captured: true, ...(bundle ? { bundle } : {}) }));
+    void retest.load().then((pending) => {
+      if (alive) setIncoming((current) => (current === undefined ? pending : current));
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [bridge.retest]);
+
+  const openIssue = useCallback((detail: RetestIssueDetail, from?: IncomingRetest | null) => {
+    resetFormState();
+    setSelectedIssue(detail);
+    setStage(canRecord && !from?.captured && !from?.bundle && !from?.review ? 'test' : 'result');
+    if (from?.bundle) {
+      savedEvidence.current = from.bundle; // zaten saklı
+      setEvidence(from.bundle);
+      setRequestIds(from.bundle.capturedNetworkRequestIds ?? []);
+    }
+    if (from?.review) {
+      const { review } = from;
+      setRetestId(review.retestId);
+      setTestedAt(review.testedAt);
+      setOutcome(review.outcome);
+      setNote(review.note);
+      setIncludeSteps(review.steps);
+      setErrorsChoice(review.errors);
+      setRequestIds(review.requestIds);
+      setConfirmedFiles(new Set(review.uploaded));
+      setAttachmentStates(Object.fromEntries(review.uploaded.map((name) => [name, 'confirmed'])));
+      setCommentAttempted(review.commentAttempted);
+    }
+  }, [canRecord, resetFormState]);
+
+  // Biten kayıt, saklanan yarım test ya da panel yeniden açılınca süren kayıt: hata Jira'dan tazelenip açılır
+  const incomingKey = incoming?.issueKey ?? (selectedIssue ? undefined : recordingKey);
+  useEffect(() => {
+    if (!incomingKey) return undefined;
+    const apply = (detail: RetestIssueDetail) => {
+      openIssue(detail, incoming?.issueKey === incomingKey ? incoming : null);
+      setIncoming(null);
+    };
+    if (selectedIssue?.key === incomingKey) {
+      apply(selectedIssue);
+      return undefined;
+    }
+    if (!canRead || !bridge.jira?.getRetestIssue) return undefined;
+    let alive = true;
+    setIncomingError('');
+    void bridge.jira.getRetestIssue(conn, incomingKey).then(
+      (detail) => {
+        if (alive) apply(detail);
+      },
+      (err: unknown) => {
+        if (alive) setIncomingError(err instanceof Error ? err.message : `${incomingKey} kaydı okunamadı.`);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [bridge.jira, canRead, conn, incoming, incomingKey, incomingTick, openIssue, selectedIssue]);
+
+  useEffect(() => {
+    if (!bridge.retest || !selectedIssue || !evidence || savedResult || savedEvidence.current === evidence) return;
+    savedEvidence.current = evidence;
+    bridge.retest.saveEvidence(selectedIssue.key, evidence).catch(() => setSubmitError(STORE_FAILED));
+  }, [bridge.retest, evidence, savedResult, selectedIssue]);
+
+  useEffect(() => {
+    if (!bridge.retest || !selectedIssue || stage !== 'result' || savedResult) return;
+    const review: RetestReview = {
+      issueKey: selectedIssue.key,
+      retestId,
+      testedAt,
+      outcome,
+      note,
+      steps: includeSteps,
+      ...(errorsChoice === undefined ? {} : { errors: errorsChoice }),
+      requestIds,
+      uploaded: [...confirmedFiles],
+      commentAttempted,
+    };
+    const snapshot = JSON.stringify(review);
+    if (savedReview.current === snapshot) return;
+    savedReview.current = snapshot;
+    bridge.retest.saveReview(review).catch(() => setSubmitError(STORE_FAILED));
+  }, [bridge.retest, commentAttempted, confirmedFiles, errorsChoice, includeSteps, note, outcome, requestIds, retestId, savedResult, selectedIssue, stage, testedAt]);
+
+  function clearStored() {
+    savedReview.current = '';
+    void bridge.retest?.clear().catch(() => undefined);
+  }
 
   async function selectIssueByKey(rawKey: string, fromManual = false) {
     const parsed = RetestIssueKeyInputSchema.safeParse(rawKey);
@@ -346,8 +496,7 @@ export function useRetest({
     setSubmitError('');
     try {
       const detail = await jira.getRetestIssue(conn, parsed.data);
-      resetFormState();
-      setSelectedIssue(detail);
+      openIssue(detail);
       if (fromManual) setManualKey('');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : `${parsed.data} kaydı okunamadı.`;
@@ -360,10 +509,13 @@ export function useRetest({
 
   function backToList(refresh = false) {
     setSelectedIssue(null);
+    setIncoming(null);
     resetFormState();
+    clearStored();
     if (refresh) setIssuesReloadTick((n) => n + 1);
   }
 
+  const screenshots = useMemo(() => (evidence?.files ?? []).filter(isShot), [evidence]);
   const namedScreenshots = useMemo(
     () =>
       screenshots.map((shot, idx) => ({
@@ -373,6 +525,52 @@ export function useRetest({
     [retestId, screenshots],
   );
 
+  const masked = useMemo(
+    () => evidence && redactEvidenceBundle({ ...evidence, files: [] }, { ...redactionOptions, reportPreviouslyMasked: true }),
+    [evidence, redactionOptions],
+  );
+  const bundle = masked?.sanitized;
+  const errorCount = bundle ? bundle.networkErrors.length + bundle.consoleErrors.length : 0;
+  const includeErrors = errorsChoice ?? outcome === 'not-fixed';
+  /** Yoruma ve .zip'e giden günlükler; hiçbiri seçili değilse .zip oluşmaz. */
+  const logs = useMemo<EvidenceBundle | null>(() => {
+    if (!bundle) return null;
+    const { performance: _performance, capturedNetworkRequestIds: _captured, ...rest } = bundle;
+    const picked: EvidenceBundle = {
+      ...rest,
+      steps: includeSteps ? bundle.steps : [],
+      networkErrors: includeErrors ? bundle.networkErrors : [],
+      consoleErrors: includeErrors ? bundle.consoleErrors : [],
+      networkRequests: (bundle.networkRequests ?? []).filter(({ id }) => requestIds.includes(id)),
+    };
+    const { steps, networkErrors, consoleErrors, networkRequests = [] } = picked;
+    return steps.length + networkErrors.length + consoleErrors.length + networkRequests.length > 0 ? picked : null;
+  }, [bundle, includeErrors, includeSteps, requestIds]);
+  const logsFilename = logs ? retestLogsFilename(retestId) : undefined;
+  const attachmentCount = screenshots.length + (logs ? 1 : 0);
+
+  function updateShots(update: (files: EvidenceFile[]) => EvidenceFile[]) {
+    setEvidence((current) => {
+      const base = current ?? emptyEvidence();
+      return { ...base, files: update(base.files) };
+    });
+  }
+
+  /** Jira'ya yüklenmiş bir ek artık farklı: yeni içerik yeni kimlikle gider, eskisi yorumda görünmez. */
+  function invalidateUploads() {
+    if (confirmedFiles.size === 0) return;
+    setRetestId(newRetestId());
+    setConfirmedFiles(new Set());
+    setCommentAttempted(false);
+    setUnconfirmedHint(true);
+  }
+
+  function chooseOutcome(next: RetestOutcome) {
+    // Elle seçilmemiş hatalar sonuçla birlikte günlüklere girer ya da çıkar
+    if (errorsChoice === undefined && errorCount > 0 && (next === 'not-fixed') !== includeErrors) invalidateUploads();
+    setOutcome(next);
+  }
+
   const noteRedaction = useMemo(
     () => (note.trim() ? redactText(note, redactionOptions) : null),
     [note, redactionOptions],
@@ -380,20 +578,28 @@ export function useRetest({
 
   const commentPreview = useMemo(() => {
     if (!outcome) return '';
+    const requests = [...(logs?.networkErrors ?? []), ...(logs?.networkRequests ?? [])]
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      .map(({ method, url, status }) => `${method} ${urlPath(url)}: ${status || 'ağ hatası'}`);
+    const pageUrl = bundle?.environment.url;
     return formatRetestComment({
       retestId,
       outcome,
+      ...(pageUrl ? { pagePath: urlPath(pageUrl) } : {}),
+      steps: logs?.steps.map(({ label }) => label),
+      requests: [...new Set(requests)],
+      zipFilename: logsFilename,
       ...(envSummary ? { environment: envSummary } : {}),
       testedAt,
       ...(note ? { note } : {}),
       screenshots: namedScreenshots.map(({ filename }) => ({ filename })),
       redactionOptions,
     });
-  }, [envSummary, namedScreenshots, note, outcome, redactionOptions, retestId, testedAt]);
+  }, [bundle, envSummary, logs, logsFilename, namedScreenshots, note, outcome, redactionOptions, retestId, testedAt]);
 
   const uploadLimitBytes = selectedIssue?.attachmentMeta?.uploadLimitBytes;
   const attachmentDisabled = Boolean(
-    screenshots.length > 0 && selectedIssue?.attachmentMeta && !selectedIssue.attachmentMeta.enabled,
+    attachmentCount > 0 && selectedIssue?.attachmentMeta && !selectedIssue.attachmentMeta.enabled,
   );
   const oversizedScreenshot = useMemo(() => {
     if (!uploadLimitBytes || uploadLimitBytes <= 0) return null;
@@ -408,12 +614,12 @@ export function useRetest({
       const name = selectedIssue.permissions.addComments.name || selectedIssue.permissions.addComments.key;
       return `Jira yorum ekleme yetkisi yok (${name}).`;
     }
-    if (screenshots.length > 0 && selectedIssue.permissions.createAttachments?.havePermission === false) {
+    if (attachmentCount > 0 && selectedIssue.permissions.createAttachments?.havePermission === false) {
       const name = selectedIssue.permissions.createAttachments.name || selectedIssue.permissions.createAttachments.key;
       return `Jira ek yükleme yetkisi yok (${name}).`;
     }
     return '';
-  }, [screenshots.length, selectedIssue?.permissions]);
+  }, [attachmentCount, selectedIssue?.permissions]);
 
   const needsSitePermission = permissionNeeded && Boolean(bridge.requestSitePermission);
 
@@ -432,9 +638,9 @@ export function useRetest({
         setSubmitError(screenshotIssueMessage(issue ?? 'capture-failed'));
         return;
       }
-      setScreenshots((current) => [
-        ...current,
-        { ...file, id: crypto.randomUUID(), name: retestScreenshotFilename(retestId, current.length) },
+      updateShots((files) => [
+        ...files,
+        { ...file, id: crypto.randomUUID(), name: retestScreenshotFilename(retestId, files.length) },
       ]);
     } catch {
       setSubmitError(screenshotIssueMessage('capture-failed'));
@@ -444,31 +650,13 @@ export function useRetest({
   }
 
   function updateEditedScreenshot(updated: EvidenceFile) {
-    const hadConfirmed = confirmedFiles.size > 0;
-    if (hadConfirmed) {
-      setRetestId(newRetestId());
-      setConfirmedFiles(new Set());
-      setCommentAttempted(false);
-      setUnconfirmedHint(true);
-    }
-    setScreenshots((current) =>
-      current.map((shot) =>
-        shot.id === updated.id ? { ...updated, attachmentState: undefined } : shot,
-      ),
-    );
+    invalidateUploads();
+    updateShots((files) => files.map((shot) => (shot.id === updated.id ? updated : shot)));
   }
 
   function removeScreenshot(id: string) {
-    const idx = screenshots.findIndex((shot) => shot.id === id);
-    if (idx < 0) return;
-    const filename = retestScreenshotFilename(retestId, idx);
-    if (confirmedFiles.has(filename) || confirmedFiles.size > 0) {
-      setRetestId(newRetestId());
-      setConfirmedFiles(new Set());
-      setCommentAttempted(false);
-      setUnconfirmedHint(true);
-    }
-    setScreenshots((current) => current.filter((shot) => shot.id !== id));
+    invalidateUploads();
+    updateShots((files) => files.filter((shot) => shot.id !== id));
   }
 
   async function submit(allowStatusMismatch = false) {
@@ -502,10 +690,18 @@ export function useRetest({
           filename,
           data: shot.dataUrl?.slice(PNG_PREFIX.length),
         })),
+        ...(logs
+          ? {
+              logs: {
+                filename: logsFilename,
+                data: bytesToBase64(createRetestZip({ issueKey: selectedIssue.key, testedAt, bundle: logs, redactionOptions })),
+              },
+            }
+          : {}),
         ...(commentAttempted ? { commentAttempted: true } : {}),
       });
       if (!payload.success) {
-        setSubmitError('Ekran görüntüleri veya yorum gönderim sınırını aşıyor.');
+        setSubmitError('Ekler veya yorum gönderim sınırını aşıyor.');
         return;
       }
 
@@ -516,18 +712,11 @@ export function useRetest({
       }
 
       const nextConfirmed = new Set(confirmedFiles);
-      const stateByName = new Map<string, RetestAttachmentResult['status']>();
       for (const item of res.attachmentResults) {
-        stateByName.set(item.filename, item.status);
         if (item.status === 'confirmed') nextConfirmed.add(item.filename);
       }
       setConfirmedFiles(nextConfirmed);
-      setScreenshots((current) =>
-        current.map((shot, idx) => {
-          const name = retestScreenshotFilename(retestId, idx);
-          return { ...shot, name, attachmentState: stateByName.get(name) };
-        }),
-      );
+      setAttachmentStates(Object.fromEntries(res.attachmentResults.map(({ filename, status }) => [filename, status])));
       setCommentStatus(res.commentStatus);
 
       const allAttachmentsConfirmed = res.attachmentResults.every((item) => item.status === 'confirmed');
@@ -537,12 +726,13 @@ export function useRetest({
 
       if (res.status === 'saved') {
         setSavedResult(res);
+        clearStored();
         return;
       }
 
       setSubmitError(res.errorMessage ?? 'Yeniden test sonucu tam olarak kaydedilemedi. Yeniden dene.');
     } catch (err: unknown) {
-      if (confirmedFiles.size === namedScreenshots.length) {
+      if (confirmedFiles.size === attachmentCount) {
         setCommentAttempted(true);
         setCommentStatus('unconfirmed');
       }
@@ -588,12 +778,45 @@ export function useRetest({
     selectIssueByKey,
     selectedIssue,
     backToList,
+    /** Saklanan yeniden test okunana kadar hiçbir ekran açılmaz: liste bir an görünüp kaybolmasın. */
+    restored: incoming !== undefined,
+    recordingKey,
+    incomingKey,
+    incomingError,
+    retryIncoming: () => setIncomingTick((n) => n + 1),
+    stage,
+    skipRecording: () => setStage('result'),
+    hasWork: evidence !== null || note.trim() !== '',
+    bundle,
+    errorCount,
+    includeSteps,
+    includeErrors,
+    requestIds,
+    setIncludeSteps: (value: boolean) => {
+      invalidateUploads();
+      setIncludeSteps(value);
+    },
+    setIncludeErrors: (value: boolean) => {
+      invalidateUploads();
+      setErrorsChoice(value);
+    },
+    toggleRequests: (ids: string[], checked: boolean) => {
+      invalidateUploads();
+      setRequestIds((current) => [...current.filter((id) => !ids.includes(id)), ...(checked ? ids : [])]);
+    },
+    removeStep: (id: string) => {
+      invalidateUploads();
+      setEvidence((current) => current && { ...current, steps: current.steps.filter((step) => step.id !== id) });
+    },
+    maskedCount: masked ? countMaskedValues(masked.report) : 0,
+    logsFilename,
     outcome,
-    setOutcome,
+    chooseOutcome,
     note,
     setNote,
     noteRedactionCount: noteRedaction?.report.totalRedactions ?? 0,
     screenshots: namedScreenshots.map(({ shot, filename }) => ({ ...shot, name: filename })),
+    attachmentStates,
     editingShot: screenshots.find((shot) => shot.id === editingId) ?? null,
     editingId,
     setEditingId,

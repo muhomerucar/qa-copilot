@@ -57,6 +57,8 @@ import { ReproductionDialog } from './components/ReproductionDialog.js';
 import { CaptureStep } from './components/CaptureStep.js';
 import { isPerformanceSelected } from './components/PerformanceRow.js';
 import { OnboardingView } from './components/OnboardingView.js';
+import { LiveSessionPanel } from './components/LiveSessionPanel.js';
+import { StateView } from './components/StateView.js';
 import { PrivacyReviewStep } from './components/PrivacyReviewStep.js';
 import { AppHeader } from './components/AppHeader.js';
 import { FlowFooter } from './components/FlowFooter.js';
@@ -485,6 +487,28 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     notify,
     resetDraftOverrides,
   });
+
+  /** Süren kayıt bir hatanın yeniden testi ise o hatanın anahtarı. */
+  const retestRecording = bridge.mode === 'extension' && liveSession.recording ? liveSession.retestIssueKey : undefined;
+  const livePanel = {
+    session: liveSession,
+    screenshots: liveScreenshots,
+    capturing: capturingLive,
+    // Köprünün desteklemediği eylemin düğmesi görünmez
+    onCaptureScreenshot: bridge.captureScreenshot ? handleCaptureLiveScreenshot : undefined,
+    onRemoveScreenshot: handleRemoveLiveScreenshot,
+    onDiscard: bridge.discardSession ? () => setConfirmDiscard(true) : undefined,
+    onFocusTab: bridge.focusRecordedTab ? () => void bridge.focusRecordedTab?.() : undefined,
+    onRequestSitePermission: bridge.requestSitePermission ? () => void handleRequestSitePermission() : undefined,
+    trackedCount: teamConfig?.capture.trackedEndpointsEnabled ? teamConfig.capture.trackedEndpoints.length || undefined : undefined,
+    networkInspector: bridge.getLiveNetwork && (
+      <LiveNetworkInspector key={liveSession.startedAt} bridge={bridge} session={liveSession} />
+    ),
+  };
+  const openRetest = () => {
+    setRetestVisited(true);
+    setWorkView('retest');
+  };
 
   function handleRemoveBundleScreenshot(id: string) {
     if (blurTargetId === id) setBlurTargetId(null);
@@ -1058,7 +1082,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
         showJiraExportView={showJiraExportView && !showExecutionView && !showRetestView}
         showExecutionView={showExecutionView}
         showRetestView={showRetestView}
-        extensionRecording={bridge.mode === 'extension' && liveSession.recording}
+        extensionRecording={bridge.mode === 'extension' && liveSession.recording && !(retestRecording && showRetestView)}
         liveStartedAt={liveSession.startedAt}
         onStopLive={handleStopLiveSession}
         onNewRecord={() => setConfirmNewRecord(true)}
@@ -1190,27 +1214,20 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             onOpenSettings={() => setSettingsEntry('jira')}
             onNotify={notify}
           />
+        ) : !bundle && retestRecording ? (
+          <StateView
+            variant="empty"
+            title={`${retestRecording} yeniden test ediliyor`}
+            description="Yeni bulgu için önce o kaydı bitir."
+            actionLabel="Yeniden teste dön"
+            onAction={openRetest}
+          />
         ) : !bundle ? (
           /* İLK AÇILIŞ (420px tek kolon / 1280px iki kolon) */
           <OnboardingView
             isExtension={bridge.mode === 'extension'}
-            liveSession={liveSession}
-            liveScreenshots={liveScreenshots}
-            capturingLive={capturingLive}
-            onCaptureScreenshot={bridge.captureScreenshot ? handleCaptureLiveScreenshot : undefined}
-            onFocusTab={bridge.focusRecordedTab ? () => void bridge.focusRecordedTab?.() : undefined}
-            onRequestSitePermission={
-              bridge.requestSitePermission ? () => void handleRequestSitePermission() : undefined
-            }
-            trackedCount={
-              teamConfig?.capture.trackedEndpointsEnabled ? (teamConfig.capture.trackedEndpoints.length || undefined) : undefined
-            }
-            onRemoveScreenshot={handleRemoveLiveScreenshot}
-            onCaptureBug={handleCaptureLiveBug}
-            onStopLive={handleStopLiveSession}
-            onDiscardLive={bridge.discardSession ? () => setConfirmDiscard(true) : undefined}
-            onStartLive={handleStartLiveSession}
-            networkInspector={bridge.getLiveNetwork ? <LiveNetworkInspector key={liveSession.startedAt} bridge={bridge} session={liveSession} /> : undefined}
+            livePanel={{ ...livePanel, onCapture: handleCaptureLiveBug, onStop: handleStopLiveSession }}
+            onStartLive={() => void handleStartLiveSession()}
             isDragOver={isDragOver}
             onDragOverChange={setIsDragOver}
             onFilesDropped={handleIngestFiles}
@@ -1245,7 +1262,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                   onPrimaryNetworkErrorChange={setPrimaryNetworkErrorIndex}
                   expanded={expanded}
                   onExpandedChange={setExpanded}
-                  canCaptureViaExtension={bridge.mode === 'extension' && Boolean(bridge.captureScreenshot)}
+                  canCaptureViaExtension={bridge.mode === 'extension' && Boolean(bridge.captureScreenshot) && !retestRecording}
                   capturingLive={capturingLive}
                   onCaptureScreenshot={() => void handleCaptureBundleScreenshot()}
                   onRemoveScreenshot={handleRemoveBundleScreenshot}
@@ -1685,6 +1702,16 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                 active={showRetestView}
                 onOpenSettings={() => setSettingsEntry('jira')}
                 onBackToFinding={() => setWorkView('finding')}
+                onCopyText={(text, label) => void handleCopySnippet(text, label)}
+                session={liveSession}
+                onStartRecording={handleStartLiveSession}
+                recordingPanel={retestRecording && (
+                  <LiveSessionPanel
+                    {...livePanel}
+                    onCapture={() => void handleStopLiveSession()}
+                    captureLabel="Sonucu gir"
+                  />
+                )}
               />
             )}
           </div>

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { analyzeSettled } from './axe.js';
 import { launchExtension } from './launch.js';
 
@@ -24,7 +25,7 @@ async function startRetestJira() {
       ['QA-410', issue('Sepet toplamı yanlış')],
       ['QA-77', { ...issue('Eski kayıt'), status: RETEST_STATUSES.open }],
     ]),
-    attachments: [] as Array<{ key: string; filename: string; size: number }>,
+    attachments: [] as Array<{ key: string; filename: string; size: number; data: Buffer }>,
     comments: [] as string[],
     commentReads: [] as number[],
     commentPosts: 0,
@@ -95,8 +96,10 @@ async function startRetestJira() {
         const filename = /name="file"; filename="([^"]+)"/.exec(body.subarray(0, head).toString())?.[1] ?? '';
         if (state.rejectAttachment && filename.endsWith(state.rejectAttachment.suffix)) return json({}, state.rejectAttachment.status);
         const file = body.subarray(head + 4, body.lastIndexOf('\r\n--'));
-        expect(file.subarray(1, 4).toString()).toBe('PNG');
-        state.attachments.push({ key, filename, size: file.length });
+        const isZip = filename.endsWith('.zip');
+        expect(file.subarray(0, 4).toString('latin1')).toBe(isZip ? 'PK\x03\x04' : '\x89PNG');
+        expect(body.subarray(0, head).toString()).toContain(isZip ? 'application/zip' : 'image/png');
+        state.attachments.push({ key, filename, size: file.length, data: Buffer.from(file) });
         return json([{ filename }]);
       }
       if (req.method === 'GET' && sub === 'comment') {
@@ -163,12 +166,10 @@ async function connectRetestJira(panel: Page, baseUrl: string, prefs: Record<str
   await panel.reload();
 }
 
-/** Test edilen sayfa öndeyken panelden görüntü alır; görüntüler farklı boyutta olsun diye metin basılır. */
-async function captureRetestShot(
-  { context, worker, panel }: Pick<Awaited<ReturnType<typeof openRetestPanel>>, 'context' | 'worker' | 'panel'>,
-  origin: string,
-  label: string,
-) {
+type RetestPanel = Pick<Awaited<ReturnType<typeof openRetestPanel>>, 'context' | 'worker' | 'panel'>;
+
+/** Sonraki ekran görüntüsünün içeriği; görüntüler farklı boyutta olsun diye metin basılır. */
+async function stubRetestShot({ worker, panel }: RetestPanel, label: string) {
   const png = await panel.evaluate((text) => {
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -184,14 +185,27 @@ async function captureRetestShot(
   await worker.evaluate((dataUrl) => {
     chrome.tabs.captureVisibleTab = (() => Promise.resolve(dataUrl)) as typeof chrome.tabs.captureVisibleTab;
   }, png);
+}
+
+async function openTestedPage({ context }: RetestPanel, origin: string) {
   const tested = context.pages().find((page) => page.url() === `${origin}/sayfa`) ?? await context.newPage();
   if (tested.url() !== `${origin}/sayfa`) await tested.goto(`${origin}/sayfa`);
   await tested.bringToFront();
+  return tested;
+}
+
+/** Test edilen sayfa öndeyken panelden görüntü alır. */
+async function captureRetestShot(opened: RetestPanel, origin: string, label: string) {
+  const { panel } = opened;
+  await stubRetestShot(opened, label);
+  await openTestedPage(opened, origin);
   const form = panel.getByRole('tabpanel', { name: 'Yeniden test' });
   await form.getByRole('button', { name: 'Ekran görüntüsü al' }).dispatchEvent('click');
   await expect(form.getByText('Ekran görüntüsü alınıyor…')).toHaveCount(0);
   await panel.bringToFront();
 }
+
+const skipRecording = (view: Locator) => view.getByRole('button', { name: 'Kayıt almadan sonucu gir' }).click();
 
 async function measureRetestLayout(panel: Page, capture: (width: number, theme: string) => string) {
   const view = panel.getByRole('tabpanel', { name: 'Yeniden test' });
@@ -388,6 +402,8 @@ test('yeniden test: Jira bağlantısı istenir, test durumu bir kez seçilir ve 
     await view().getByRole('button', { name: 'Başka hata seç' }).click();
     await list().getByRole('button', { name: /QA-410/ }).click();
     await expect(view().getByRole('alert')).toHaveText('Jira yorum ekleme yetkisi yok (Yorum ekle).');
+    await expect(view().getByRole('button', { name: 'Kaydı başlat' })).toBeDisabled();
+    await skipRecording(view());
     await view().getByRole('button', { name: 'Düzelmiş', exact: true }).click();
     await expect(view().getByRole('button', { name: "Jira'ya ekle" })).toBeDisabled();
   } finally {
@@ -420,6 +436,7 @@ test('yeniden test: düzelen hata maskelenmiş yorum ve görüntülerle Jira kay
 
     await panel.getByRole('tab', { name: 'Yeniden test' }).click();
     await view.getByRole('button', { name: /QA-412/ }).click();
+    await skipRecording(view);
     const save = view.getByRole('button', { name: "Jira'ya ekle" });
     await expect(save).toBeDisabled();
     await captureRetestShot(opened, jira.origin, 'Kupon uygulandı');
@@ -484,6 +501,7 @@ test('yeniden test: düzelen hata maskelenmiş yorum ve görüntülerle Jira kay
     await panel.getByRole('tab', { name: 'Yeniden test' }).click();
     await view.getByRole('button', { name: 'Başka hata seç' }).click();
     await view.getByRole('button', { name: /QA-410/ }).click();
+    await skipRecording(view);
     await expect(view.getByLabel('Not (isteğe bağlı)')).toHaveValue('');
     await expect(view.getByRole('img')).toHaveCount(0);
   } finally {
@@ -508,6 +526,7 @@ test('yeniden test: durum değişimi sorulur, yalnız eksik ek yüklenir ve kopa
 
     await panel.getByRole('tab', { name: 'Yeniden test' }).click();
     await view.getByRole('button', { name: /QA-412/ }).click();
+    await skipRecording(view);
     await captureRetestShot(opened, jira.origin, 'Kupon hatası sürüyor');
     await captureRetestShot(opened, jira.origin, 'Hata ayrıntısı');
     await view.getByRole('button', { name: 'Düzelmemiş', exact: true }).click();
@@ -549,6 +568,7 @@ test('yeniden test: durum değişimi sorulur, yalnız eksik ek yüklenir ve kopa
     state.hideCommentsAfterPost = true;
     await view.getByRole('button', { name: 'Başka hata seç' }).click();
     await view.getByRole('button', { name: /QA-410/ }).click();
+    await skipRecording(view);
     await view.getByRole('button', { name: 'Düzelmiş', exact: true }).click();
     await view.getByRole('button', { name: "Jira'ya ekle" }).click();
     await expect(view.getByRole('alert')).toContainText('doğrulanamadı');
@@ -563,6 +583,228 @@ test('yeniden test: durum değişimi sorulur, yalnız eksik ek yüklenir ve kopa
     await expect(view.getByRole('heading', { name: 'Yeniden test kaydedildi' })).toBeVisible();
     expect(state.commentPosts).toBe(1);
     expect(state.comments).toHaveLength(122);
+  } finally {
+    await context?.close();
+    await jira.close();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('yeniden test: canlı kayıt, seçilen kanıtlar ve günlük .zip\'iyle Jira kaydına işlenir; panel kapansa da kaybolmaz', async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-retest-record-'));
+  const jira = await startRetestJira();
+  let context: BrowserContext | undefined;
+  try {
+    const opened = await openRetestPanel(temp, jira.origin, true);
+    context = opened.context;
+    let { panel } = opened;
+    const view = () => panel.getByRole('tabpanel', { name: 'Yeniden test' });
+    const tab = (name: string) => panel.getByRole('tab', { name });
+    const pending = () => panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_PENDING_BUNDLE' }));
+
+    // Yarım kalan bulgu (A6)
+    await panel.getByRole('button', { name: 'Örnek vakayla dene' }).click();
+    await panel.getByRole('button', { name: /Bulgu Kaydı/ }).first().click();
+    const title = () => panel.getByLabel('Bulgu başlığı', { exact: true });
+    await title().fill('Yarım kalan bulgum');
+    await expect.poll(async () => (await pending())?.review?.title).toBe('Yarım kalan bulgum');
+    const findingBefore = await pending();
+
+    // A5: hata seçilince tek birincil düğme Kaydı başlat
+    await tab('Yeniden test').click();
+    await view().getByRole('button', { name: /QA-412/ }).click();
+    await expect(view().locator('.qc-btn-primary')).toHaveText('Kaydı başlat');
+    await expect(view().getByRole('heading', { name: 'Kupon uygulanınca 500 hatası' })).toBeVisible();
+    await measureRetestLayout(panel, (width, theme) => testInfo.outputPath(`test-et-${width}-${theme}.png`));
+
+    const page = await openTestedPage(opened, jira.origin);
+    await view().getByRole('button', { name: 'Kaydı başlat' }).dispatchEvent('click');
+    await expect(view().getByRole('heading', { name: 'QA-412 yeniden test ediliyor' })).toBeVisible();
+    await expect(page.locator('html')).toBeVisible();
+    await page.getByLabel('Kupon').fill('KAMPANYA50');
+    await page.getByLabel('Müşteri no').fill('10000000146');
+    await page.getByLabel('Sipariş no').fill('10000000147');
+    await page.getByRole('button', { name: 'Kuponu uygula' }).click();
+    await page.getByRole('button', { name: 'Sepeti yenile' }).click();
+    await expect(view().locator('.qc-live-stats')).toContainText('5adım');
+    await expect(view().locator('.qc-live-stats')).toContainText('2hata');
+    for (const label of ['Kupon uygulandı', 'Sipariş özeti: 450 TL']) {
+      await stubRetestShot(opened, label);
+      await page.bringToFront();
+      const count = await view().locator('.qc-shot-tile').count();
+      await view().getByRole('button', { name: 'Ekran görüntüsü ekle' }).dispatchEvent('click');
+      await expect(view().locator('.qc-shot-tile')).toHaveCount(count + 1);
+    }
+    await panel.bringToFront();
+    await expect(view().locator('.qc-btn-primary')).toHaveText('Sonucu gir');
+    await expect(view().getByRole('button', { name: 'Kaydı durdur' })).toHaveCount(0);
+    await expect(panel.locator('.qc-toast')).toHaveCount(0);
+    await measureRetestLayout(panel, (width, theme) => testInfo.outputPath(`kayit-${width}-${theme}.png`));
+
+    await view().getByRole('button', { name: 'Sonucu gir' }).click();
+    await expect(view().getByText('1 / 2')).toBeVisible();
+
+    // Düzelen hatada yakalanan hatalar kendiliğinden seçilmez; düzelmeyende seçilir
+    const errors = () => view().getByRole('checkbox', { name: 'Hatalar, gönderime ekle' });
+    await view().getByRole('button', { name: 'Düzelmemiş', exact: true }).click();
+    await expect(errors()).toBeChecked();
+    await view().getByRole('button', { name: 'Düzelmiş', exact: true }).click();
+    await expect(errors()).not.toBeChecked();
+    await expect(view().getByRole('checkbox', { name: 'Adımlar, gönderime ekle' })).toBeChecked();
+    await view().getByRole('button', { name: 'Adımlar: incele' }).click();
+    await view().getByRole('button', { name: /^Adımı çıkar: .*Sepeti yenile/ }).click();
+    await view().getByRole('button', { name: 'Ağ istekleri: incele' }).click();
+    await view().getByRole('checkbox', { name: /POST .*\/api\/kupon/ }).check();
+    await view().getByLabel('Not (isteğe bağlı)').fill('Kupon artık uygulanıyor.');
+
+    // A13: panel kapanıp açılınca hata, kanıt, sonuç ve not geri gelir
+    const stored = () => panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_PENDING_RETEST' }));
+    await expect.poll(async () => (await stored()).review.note).toBe('Kupon artık uygulanıyor.');
+    const reopened = await context.newPage();
+    await panel.close();
+    panel = reopened;
+    await panel.setViewportSize({ width: 420, height: 780 });
+    await panel.goto(opened.panelUrl);
+    await tab('Yeniden test').click();
+    await expect(view().getByRole('heading', { name: 'Kupon uygulanınca 500 hatası' })).toBeVisible();
+    await expect(view().getByRole('button', { name: 'Düzelmiş', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(view().getByLabel('Not (isteğe bağlı)')).toHaveValue('Kupon artık uygulanıyor.');
+    await expect(view().getByText('1 / 2')).toBeVisible();
+    await expect(view().getByText('2 istek, 1 seçili').or(view().getByText('1 istek, 1 seçili'))).toBeVisible();
+
+    await view().getByRole('button', { name: 'Yorumu önizle' }).click();
+    const preview = await view().getByRole('region', { name: 'Maskelenmiş yeniden test yorumu' }).textContent();
+    await expect(panel.locator('.qc-toast')).toHaveCount(0);
+    await measureRetestLayout(panel, (width, theme) => testInfo.outputPath(`kanit-${width}-${theme}.png`));
+
+    // Yanlışlıkla çıkış: kanıt silinmeden önce sorulur
+    await view().getByRole('button', { name: 'Başka hata seç' }).click();
+    await view().getByRole('alertdialog', { name: 'Yeniden test silinsin mi?' }).getByRole('button', { name: 'Vazgeç' }).click();
+
+    // A10: .zip yüklenemezse yorum yazılmaz, yeniden denemede yalnız o gider
+    jira.state.rejectAttachment = { suffix: '.zip', status: 500 };
+    await view().getByRole('button', { name: "Jira'ya ekle" }).click();
+    await expect(view().getByText(/^Günlükler .*eksik, yeniden denenecek\.$/)).toBeVisible();
+    expect([jira.state.attachments.length, jira.state.commentPosts]).toEqual([2, 0]);
+    jira.state.rejectAttachment = undefined;
+    await view().getByRole('button', { name: 'Yeniden dene' }).click();
+    await expect(view().getByRole('heading', { name: 'Yeniden test kaydedildi' })).toBeVisible();
+    await expect(view().getByText('QA-412 kaydına “Düzelmiş” sonucu, 2 ekran görüntüsü, günlükler ve yorum eklendi.')).toBeVisible();
+
+    // A8: bir yorum, iki .png, bir .zip; önizlenen yorum gönderilen yorumdur
+    expect(jira.state.comments).toEqual([preview]);
+    const [comment = ''] = jira.state.comments;
+    fs.writeFileSync(testInfo.outputPath('yorum.txt'), comment);
+    const marker = /yeniden-test-[a-f0-9]{8}/.exec(comment)?.[0];
+    expect(jira.state.attachments.map(({ filename }) => filename)).toEqual([`${marker}-1.png`, `${marker}-2.png`, `${marker}.zip`]);
+    const lines = comment.split('\n');
+    expect(lines[0]).toBe('*Yeniden test: Düzelmiş*');
+    expect(lines[3]).toBe('*Sayfa:* /sayfa');
+    const steps = lines.slice(lines.indexOf('*Adımlar*') + 1, lines.indexOf('*Adımlar*') + 5);
+    expect(steps[0]).toContain('KAMPANYA50');
+    expect(steps[1]).toContain('REDACTED:TCKN');
+    expect(steps[2]).toContain('10000000147');
+    expect(steps[3]).toContain('Kuponu uygula');
+    expect(comment).not.toContain('Sepeti yenile');
+    expect(comment).toContain('*İstekler*\n- POST /api/kupon: 200\n');
+    expect(comment).not.toContain('/api/bozuk');
+    expect(comment).toContain(`!${marker}-1.png|thumbnail!\n!${marker}-2.png|thumbnail!\nGünlükler: [^${marker}.zip]\n_Test kimliği: ${marker}_`);
+
+    // A9: yorumda ve dosyalarda TCKN maskeli, 11 haneli sipariş numarası durur
+    const zip = jira.state.attachments[2]!.data;
+    fs.writeFileSync(testInfo.outputPath('gunlukler.zip'), zip);
+    const requireJiraKit = createRequire(new URL('../../../packages/jira-kit/package.json', import.meta.url));
+    const { unzipSync } = requireJiraKit('fflate') as { unzipSync(bytes: Uint8Array): Record<string, Uint8Array> };
+    const files = unzipSync(zip);
+    expect(Object.keys(files).sort()).toEqual([
+      'evidence-bundle-redacted.json', 'network-requests-redacted.json', 'redaction-audit.json', 'yeniden-test-ozeti.txt',
+    ]);
+    const contents = Object.values(files).map((bytes) => Buffer.from(bytes).toString()).join('\n');
+    for (const text of [comment, contents]) {
+      expect(text).not.toContain('10000000146');
+      expect(text).toContain('10000000147');
+    }
+    expect(contents).not.toContain('Sepet hesaplanamadı');
+    expect(contents).not.toContain('iVBORw0KGgo');
+
+    // A6: yarım kalan bulgu birebir aynı; gönderilen yeniden test geri gelmez
+    expect(await pending()).toEqual(findingBefore);
+    expect(await stored()).toBeNull();
+    await tab('Bulgu kaydı').click();
+    await expect(title()).toHaveValue('Yarım kalan bulgum');
+  } finally {
+    await context?.close();
+    await jira.close();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test('yeniden test: aynı anda tek kayıt sürer; iki sekme de süren kaydı söyler ve panel kapansa da kayıt bitirilir', async ({}, testInfo) => {
+  test.setTimeout(90_000);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-retest-single-'));
+  const jira = await startRetestJira();
+  let context: BrowserContext | undefined;
+  try {
+    const opened = await openRetestPanel(temp, jira.origin, true);
+    context = opened.context;
+    let { panel } = opened;
+    const view = () => panel.getByRole('tabpanel', { name: 'Yeniden test' });
+    const finding = () => panel.getByRole('tabpanel', { name: 'Bulgu kaydı' });
+    const tab = (name: string) => panel.getByRole('tab', { name });
+    const start = (scope: Locator) => scope.getByRole('button', { name: 'Kaydı başlat' }).dispatchEvent('click');
+
+    // A7: yeniden test sürerken bulgu kaydı başlatılamaz
+    await tab('Yeniden test').click();
+    await view().getByRole('button', { name: /QA-412/ }).click();
+    const page = await openTestedPage(opened, jira.origin);
+    await start(view());
+    await expect(view().getByRole('heading', { name: 'QA-412 yeniden test ediliyor' })).toBeVisible();
+    await page.getByRole('button', { name: 'Kuponu uygula' }).click();
+    await panel.bringToFront();
+    await tab('Bulgu kaydı').click();
+    await expect(finding().getByText('QA-412 yeniden test ediliyor')).toBeVisible();
+    await expect(finding().getByRole('button', { name: 'Kaydı başlat' })).toHaveCount(0);
+    await panel.screenshot({ path: testInfo.outputPath('bulgu-sekmesi.png'), animations: 'disabled' });
+
+    // Panel kapanıp açılınca süren kayıt sekmede bulunur ve bitirilir
+    const reopened = await context.newPage();
+    await panel.close();
+    panel = reopened;
+    await panel.setViewportSize({ width: 420, height: 780 });
+    await panel.goto(opened.panelUrl);
+    await finding().getByRole('button', { name: 'Yeniden teste dön' }).click();
+    await expect(view().getByRole('heading', { name: 'QA-412 yeniden test ediliyor' })).toBeVisible();
+    await view().getByRole('button', { name: 'Sonucu gir' }).click();
+    await expect(view().getByText('Adımlar', { exact: true })).toBeVisible();
+    await expect(view().getByRole('heading', { name: 'Kupon uygulanınca 500 hatası' })).toBeVisible();
+
+    // Tersi: bulgu kaydı sürerken yeniden test kaydı başlatılamaz
+    await view().getByRole('button', { name: 'Başka hata seç' }).click();
+    await view().getByRole('alertdialog').getByRole('button', { name: 'Sil ve hata seç' }).click();
+    await tab('Bulgu kaydı').click();
+    await page.bringToFront();
+    await start(finding());
+    await expect(finding().getByRole('heading', { name: 'Canlı test kaydı sürüyor' })).toBeVisible();
+    await panel.bringToFront();
+    await tab('Yeniden test').click();
+    await view().getByRole('button', { name: /QA-410/ }).click();
+    await expect(view().getByText('Bulgu kaydı sürüyor')).toBeVisible();
+    await expect(view().getByRole('button', { name: 'Kaydı başlat' })).toHaveCount(0);
+    await view().getByRole('button', { name: 'Bulgu kaydına dön' }).click();
+    await finding().getByRole('button', { name: 'Kaydı sil' }).click();
+    await panel.getByRole('alertdialog').getByRole('button', { name: 'Kaydı sil' }).click();
+
+    // Silinen yeniden test kaydı hiçbir yerde kalmaz
+    await tab('Yeniden test').click();
+    await page.bringToFront();
+    await start(view());
+    await expect(view().getByRole('heading', { name: 'QA-410 yeniden test ediliyor' })).toBeVisible();
+    await panel.bringToFront();
+    await view().getByRole('button', { name: 'Kaydı sil' }).click();
+    await panel.getByRole('alertdialog').getByRole('button', { name: 'Kaydı sil' }).click();
+    await expect(view().getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
+    expect(await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_PENDING_RETEST' }))).toBeNull();
   } finally {
     await context?.close();
     await jira.close();

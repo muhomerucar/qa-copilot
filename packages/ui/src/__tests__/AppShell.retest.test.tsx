@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '../AppShell.js';
@@ -10,7 +10,10 @@ import {
   type JiraHostBridge,
   type UiPreferences,
 } from '../host-bridge.js';
+import type { LiveSessionSnapshot } from '../host-bridge.js';
 import { createSampleEvidenceBundle } from '../sample-data.js';
+import type { EvidenceBundle } from '@qa-copilot/core';
+import type { PendingRetest, RetestCapture } from '@qa-copilot/jira-kit';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 const editedPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB10AAAAASUVORK5CYII=';
@@ -38,6 +41,7 @@ function setup(
   prefs: Partial<UiPreferences> = {},
   hasPat: boolean | JiraHostBridge['hasSessionPat'] = true,
   overrides: Partial<JiraHostBridge> = {},
+  hostOverrides: Partial<HostBridge> = {},
 ) {
   let savedPrefs = {
     ...DEFAULT_UI_PREFERENCES,
@@ -118,6 +122,7 @@ function setup(
           submitRetest,
           ...overrides,
         },
+        ...hostOverrides,
       }}
     />,
   );
@@ -175,7 +180,8 @@ describe('Yeniden test sekmesi (Dalga 1)', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
 
-    await user.selectOptions(await screen.findByLabelText('Jira projesi'), 'QA');
+    await screen.findByRole('option', { name: /QA/ });
+    await user.selectOptions(screen.getByLabelText('Jira projesi'), 'QA');
     await waitFor(() => expect(listRetestStatuses).toHaveBeenCalledWith(expect.anything(), 'QA', undefined));
     await user.selectOptions(await screen.findByLabelText('Test durumu'), '10100');
     await user.click(screen.getByRole('button', { name: 'Hataları listele' }));
@@ -348,5 +354,264 @@ describe('Yeniden test sekmesi (Dalga 1)', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Bulgu kaydı' }));
     expect(screen.getByLabelText('Bulgu başlığı')).toHaveValue('Özel bulgu başlığı');
+  });
+});
+
+const ready = { retestProjectKey: 'QA', retestStatusId: '10100', retestStatusName: 'Test' };
+const idleSession: LiveSessionSnapshot = { recording: false, stepsCount: 0, errorsCount: 0, noiseFilteredCount: 0 };
+
+/** Kanıt: 2 adım, 1 ağ hatası, 2 istek (biri kayıtta seçilmiş), 1 görüntü. */
+function recordedBundle(): EvidenceBundle {
+  const at = '2026-12-11T10:00:00.000Z';
+  return {
+    id: 'retest-bundle',
+    createdAt: at,
+    channel: 'web',
+    environment: { platform: 'web', url: 'https://shop.test.internal/sepet' },
+    steps: [
+      { id: 's1', timestamp: at, action: 'input', label: "Müşteri no alanına '10000000146' değeri girildi" },
+      { id: 's2', timestamp: at, action: 'click', label: '"Kuponu uygula" öğesine tıklandı' },
+    ],
+    networkErrors: [{ id: 'n1', timestamp: at, method: 'GET', url: 'https://shop.test.internal/api/bozuk', status: 500 }],
+    consoleErrors: [],
+    networkRequests: [
+      { id: 'r1', timestamp: at, method: 'POST', url: 'https://shop.test.internal/api/kupon', status: 200 },
+      { id: 'r2', timestamp: at, method: 'GET', url: 'https://shop.test.internal/api/sepet', status: 200 },
+    ],
+    capturedNetworkRequestIds: ['r1'],
+    files: [captureResult.file],
+    noiseFilteredCount: 0,
+  };
+}
+
+function setupRecording(
+  pending: PendingRetest | null = null,
+  session: Partial<LiveSessionSnapshot> = {},
+  jira: Partial<JiraHostBridge> = {},
+  prefs: Partial<UiPreferences> = {},
+) {
+  let capture: ((value: RetestCapture) => void) | undefined;
+  let update: ((value: LiveSessionSnapshot) => void) | undefined;
+  const retest = {
+    finish: vi.fn().mockResolvedValue(undefined),
+    onCaptured: vi.fn((listener: (value: RetestCapture) => void) => {
+      capture = listener;
+      return () => undefined;
+    }),
+    load: vi.fn().mockResolvedValue(pending),
+    saveEvidence: vi.fn().mockResolvedValue(undefined),
+    saveReview: vi.fn().mockResolvedValue(undefined),
+    clear: vi.fn().mockResolvedValue(undefined),
+  } satisfies NonNullable<HostBridge['retest']>;
+  const live = { ...idleSession, recording: true, startedAt: new Date().toISOString() };
+  const startSession = vi.fn(async (retestIssueKey?: string): Promise<LiveSessionSnapshot> => ({
+    ...live,
+    ...(retestIssueKey ? { retestIssueKey } : {}),
+  }));
+  const utils = setup({ ...ready, ...prefs }, true, jira, {
+    retest,
+    startSession,
+    captureScreenshot: vi.fn().mockResolvedValue(null),
+    stopSession: vi.fn().mockResolvedValue(idleSession),
+    discardSession: vi.fn().mockResolvedValue(idleSession),
+    getSessionState: vi.fn().mockResolvedValue({ ...idleSession, ...session }),
+    subscribeSessionUpdates: (listener) => {
+      update = listener;
+      return () => undefined;
+    },
+  });
+  return {
+    ...utils,
+    retest,
+    startSession,
+    capture: (value: RetestCapture) => act(() => {
+      update?.(idleSession);
+      capture?.(value);
+    }),
+  };
+}
+
+describe('Yeniden test: canlı kayıt ve kanıt seçimi (Dalga 2)', () => {
+  it('A5: kayıt hatayla başlar, biten kaydın kanıtı sonuç formuna gelir ve seçilenler yorumla .zip olarak gider', async () => {
+    const { startSession, retest, capture, submitRetest } = setupRecording();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    await user.click(await screen.findByRole('button', { name: /QA-412/ }));
+    expect(screen.queryByRole('button', { name: 'Düzelmiş' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Kaydı başlat' }));
+    expect(startSession).toHaveBeenCalledWith('QA-412');
+    expect(await screen.findByRole('heading', { name: 'QA-412 yeniden test ediliyor' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Kaydı durdur' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Sonucu gir' }));
+    expect(retest.finish).toHaveBeenCalledOnce();
+    capture({ issueKey: 'QA-412', bundle: recordedBundle() });
+
+    expect(await screen.findByRole('checkbox', { name: 'Adımlar, gönderime ekle' })).toBeChecked();
+    expect(screen.getByText('2 istek, 1 seçili')).toBeVisible();
+    expect(screen.getByText('1 veri maskelendi')).toBeVisible();
+    // Kayıttan gelen kanıt zaten saklıdır; panel yalnızca değiştirince yazar
+    expect(retest.saveEvidence).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Düzelmiş' }));
+    await user.click(screen.getByRole('button', { name: 'Yorumu önizle' }));
+    const preview = screen.getByRole('region', { name: 'Maskelenmiş yeniden test yorumu' });
+    expect(preview).toHaveTextContent('POST /api/kupon: 200');
+    expect(preview).not.toHaveTextContent('/api/sepet');
+    expect(preview).not.toHaveTextContent('/api/bozuk');
+    expect(preview).not.toHaveTextContent('10000000146');
+
+    await user.click(screen.getByRole('button', { name: "Jira'ya ekle" }));
+    expect(await screen.findByRole('heading', { name: 'Yeniden test kaydedildi' })).toBeVisible();
+    const payload = submitRetest.mock.calls[0]![1];
+    expect(payload.logs?.filename).toBe(`yeniden-test-${payload.retestId}.zip`);
+    expect(payload.comment).toContain(`[^${payload.logs?.filename}]`);
+    expect(retest.clear).toHaveBeenCalledOnce();
+  });
+
+  it('düzelmiş hatada yakalanan hatalar seçili gelmez, düzelmemişte gelir; elle seçim korunur', async () => {
+    const { capture } = setupRecording();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    await user.click(await screen.findByRole('button', { name: /QA-412/ }));
+    capture({ issueKey: 'QA-412', bundle: recordedBundle() });
+    const errors = await screen.findByRole('checkbox', { name: 'Hatalar, gönderime ekle' });
+    await user.click(screen.getByRole('button', { name: 'Düzelmemiş' }));
+    expect(errors).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Düzelmiş' }));
+    expect(errors).not.toBeChecked();
+    await user.click(errors);
+    await user.click(screen.getByRole('button', { name: 'Düzelmemiş' }));
+    await user.click(screen.getByRole('button', { name: 'Düzelmiş' }));
+    expect(errors).toBeChecked();
+  });
+
+  it('hiçbir günlük seçilmezse .zip ve yorumdaki dosya bağlantısı oluşmaz', async () => {
+    const { capture, submitRetest } = setupRecording();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    await user.click(await screen.findByRole('button', { name: /QA-412/ }));
+    capture({ issueKey: 'QA-412', bundle: { ...recordedBundle(), capturedNetworkRequestIds: [] } });
+    await user.click(await screen.findByRole('checkbox', { name: 'Adımlar, gönderime ekle' }));
+    await user.click(screen.getByRole('button', { name: 'Düzelmiş' }));
+    await user.click(screen.getByRole('button', { name: "Jira'ya ekle" }));
+    await screen.findByRole('heading', { name: 'Yeniden test kaydedildi' });
+    const payload = submitRetest.mock.calls[0]![1];
+    expect(payload.logs).toBeUndefined();
+    expect(payload.comment).not.toContain('Günlükler');
+    expect(payload.comment).not.toContain('*Adımlar*');
+  });
+
+  it('A13: saklanan yarım test sonucu, notu ve seçimleriyle geri gelir', async () => {
+    const { getRetestIssue, retest } = setupRecording({
+      issueKey: 'QA-412',
+      bundle: recordedBundle(),
+      review: {
+        issueKey: 'QA-412', retestId: 'abcdef12', testedAt: '2026-12-11T10:05:00.000Z', outcome: 'not-fixed',
+        note: 'Hâlâ 500 dönüyor', steps: false, errors: true, requestIds: ['r2'],
+        uploaded: ['yeniden-test-abcdef12-1.png'], commentAttempted: false,
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    expect(await screen.findByLabelText('Not (isteğe bağlı)')).toHaveValue('Hâlâ 500 dönüyor');
+    expect(getRetestIssue).toHaveBeenCalledWith(expect.anything(), 'QA-412');
+    expect(screen.getByRole('button', { name: 'Düzelmemiş' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('checkbox', { name: 'Adımlar, gönderime ekle' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Hatalar, gönderime ekle' })).toBeChecked();
+    // Yüklenmiş ek yeniden denemede tanınır
+    expect(screen.getByText(/yeniden-test-abcdef12-1\.png.*Jira’da kayıtlı/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Yeniden dene' })).toBeVisible();
+    expect(retest.saveEvidence).not.toHaveBeenCalled();
+  });
+
+  it('yüklemeden sonra seçim değişirse ekler yeni kimlikle gider', async () => {
+    const submitRetest = vi.fn<NonNullable<JiraHostBridge['submitRetest']>>().mockImplementation(async (_conn, payload) => ({
+      status: 'partial',
+      issueKey: 'QA-412',
+      attachmentResults: [
+        ...payload.screenshots.map(({ filename }) => ({ filename, status: 'confirmed' as const })),
+        { filename: payload.logs!.filename, status: 'missing' as const },
+      ],
+      commentStatus: 'missing',
+      errorMessage: 'Bazı ekler yüklenemedi; yorum eklenmedi.',
+    }));
+    const { capture } = setupRecording(null, {}, { submitRetest });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    await user.click(await screen.findByRole('button', { name: /QA-412/ }));
+    capture({ issueKey: 'QA-412', bundle: recordedBundle() });
+    await user.click(await screen.findByRole('button', { name: 'Düzelmemiş' }));
+    await user.click(screen.getByRole('button', { name: "Jira'ya ekle" }));
+    expect(await screen.findByText(/^Günlükler .*eksik, yeniden denenecek\.$/)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+    await waitFor(() => expect(submitRetest).toHaveBeenCalledTimes(2));
+    await user.click(await screen.findByRole('checkbox', { name: 'Adımlar, gönderime ekle' }));
+    await user.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+    await waitFor(() => expect(submitRetest).toHaveBeenCalledTimes(3));
+    const ids = submitRetest.mock.calls.map(([, payload]) => payload.retestId);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it('başka hata seçmek toplanan kanıtı sormadan silmez', async () => {
+    const { capture, retest } = setupRecording();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    await user.click(await screen.findByRole('button', { name: /QA-412/ }));
+    capture({ issueKey: 'QA-412', bundle: recordedBundle() });
+    await screen.findByRole('checkbox', { name: 'Adımlar, gönderime ekle' });
+    await user.click(screen.getByRole('button', { name: 'Başka hata seç' }));
+    expect(retest.clear).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.getByRole('checkbox', { name: 'Adımlar, gönderime ekle' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Başka hata seç' }));
+    await user.click(screen.getByRole('button', { name: 'Sil ve hata seç' }));
+    expect(retest.clear).toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: /QA-410/ })).toBeVisible();
+  });
+
+  it('A7: bulgu kaydı sürerken yeniden test kaydı başlatılamaz', async () => {
+    const { startSession } = setupRecording(null, { recording: true, startedAt: new Date().toISOString() });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    await user.click(await screen.findByRole('button', { name: /QA-412/ }));
+    expect(await screen.findByText('Bulgu kaydı sürüyor')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Kaydı başlat' })).toBeNull();
+    expect(startSession).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Bulgu kaydına dön' }));
+    expect(screen.getByRole('tab', { name: 'Bulgu kaydı' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('kayıt panel yeniden açıldığında da sürer; Jira bağlantısı o an yokken bile bitirilebilir', async () => {
+    const { retest } = setupRecording(
+      null,
+      { recording: true, startedAt: new Date().toISOString(), retestIssueKey: 'QA-412' },
+      {},
+      { jiraBaseUrl: '' },
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    await user.click(await screen.findByRole('button', { name: 'Sonucu gir' }));
+    expect(retest.finish).toHaveBeenCalledOnce();
+  });
+
+  it('paketlenmeden durmuş kayıt kendiliğinden toplanır', async () => {
+    const { retest } = setupRecording(null, { retestIssueKey: 'QA-412' });
+    await waitFor(() => expect(retest.finish).toHaveBeenCalledOnce());
+  });
+
+  it('saklanan hata Jira’dan okunamazsa neden görünür ve tekrar denenir', async () => {
+    const getRetestIssue = vi.fn<NonNullable<JiraHostBridge['getRetestIssue']>>()
+      .mockRejectedValueOnce(new Error('Jira yanıt vermedi.'))
+      .mockResolvedValueOnce({ key: 'QA-412', summary: 'Kupon', statusId: '10100', statusName: 'Test' });
+    setupRecording({ issueKey: 'QA-412', bundle: recordedBundle() }, {}, { getRetestIssue });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: 'Yeniden test' }));
+    expect(await screen.findByText('QA-412 açılamadı')).toBeVisible();
+    expect(screen.getByText('Jira yanıt vermedi.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Tekrar dene' }));
+    expect(await screen.findByRole('checkbox', { name: 'Adımlar, gönderime ekle' })).toBeVisible();
   });
 });

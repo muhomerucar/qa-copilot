@@ -22,7 +22,9 @@ export interface LiveSessionPanelProps {
   onRemoveScreenshot?: ((id: string) => void) | undefined;
   /** Biriken ekran görüntüleri, adımlar ve hatalarla Adım 1'e (incelemeye) geçer. */
   onCapture: () => void;
-  onStop: () => void;
+  /** Verilmezse "Durdur" görünmez ve `onCapture` tek birincil eylemdir (yeniden test). */
+  onStop?: (() => void) | undefined;
+  captureLabel?: string | undefined;
   /** Kaydı incelemeye almadan siler (onayı üst bileşen sorar); verilmezse düğme görünmez. */
   onDiscard?: (() => void) | undefined;
   /** Seçili servisleri izleme açıksa listedeki adres sayısı; 0/undefined: tüm servisler izlenir. */
@@ -49,6 +51,7 @@ export function LiveSessionPanel({
   onRemoveScreenshot,
   onCapture,
   onStop,
+  captureLabel = 'Bulguyu incele',
   onDiscard,
   onFocusTab,
   onRequestSitePermission,
@@ -71,6 +74,7 @@ export function LiveSessionPanel({
   const limitReached = shotCount >= maxScreenshots;
   const hasShots = shotCount > 0;
   const multiMode = Boolean(onCaptureScreenshot);
+  const reviewFirst = !multiMode || hasShots || !onStop;
 
   return (
     <section className="qc-live-panel" aria-label="Canlı kayıt">
@@ -176,7 +180,7 @@ export function LiveSessionPanel({
       {multiMode && (
         <button
           type="button"
-          className={`qc-btn qc-btn-lg qc-live-shot-btn ${!hasShots ? 'qc-btn-primary' : ''}`}
+          className={`qc-btn qc-btn-lg qc-live-shot-btn ${!reviewFirst ? 'qc-btn-primary' : ''}`}
           disabled={capturing || limitReached}
           onClick={onCaptureScreenshot}
         >
@@ -190,7 +194,7 @@ export function LiveSessionPanel({
           </span>
           {!capturing && !limitReached && (
             <kbd
-              className={`qc-kbd ${hasShots ? 'qc-kbd-quiet' : ''}`}
+              className={`qc-kbd ${reviewFirst ? 'qc-kbd-quiet' : ''}`}
               {...(shortcutAria ? { 'aria-label': shortcutAria } : {})}
             >
               {shortcut}
@@ -202,12 +206,12 @@ export function LiveSessionPanel({
       <div className="qc-live-actions">
         <button
           type="button"
-          className={`qc-btn qc-btn-lg qc-live-review-btn ${!multiMode || hasShots ? 'qc-btn-primary' : ''}`}
+          className={`qc-btn qc-btn-lg qc-live-review-btn ${reviewFirst ? 'qc-btn-primary' : ''}`}
           disabled={capturing}
           onClick={onCapture}
         >
           {!multiMode && <Camera size={17} aria-hidden="true" />}
-          <span>{capturing && !multiMode ? 'Yakalanıyor…' : 'Bulguyu incele'}</span>
+          <span>{capturing && !multiMode ? 'Yakalanıyor…' : captureLabel}</span>
           {multiMode && <ArrowRight size={15} aria-hidden="true" />}
           {!multiMode && !capturing && (
             <kbd className="qc-kbd" {...(shortcutAria ? { 'aria-label': shortcutAria } : {})}>
@@ -215,16 +219,18 @@ export function LiveSessionPanel({
             </kbd>
           )}
         </button>
-        <button
-          type="button"
-          className="qc-btn qc-btn-lg qc-btn-stop"
-          aria-label="Kaydı durdur"
-          disabled={capturing}
-          onClick={onStop}
-        >
-          <Square size={13} fill="currentColor" aria-hidden="true" />
-          <span>Durdur</span>
-        </button>
+        {onStop && (
+          <button
+            type="button"
+            className="qc-btn qc-btn-lg qc-btn-stop"
+            aria-label="Kaydı durdur"
+            disabled={capturing}
+            onClick={onStop}
+          >
+            <Square size={13} fill="currentColor" aria-hidden="true" />
+            <span>Durdur</span>
+          </button>
+        )}
       </div>
       {onDiscard && (
         <button type="button" className="qc-link-btn" disabled={capturing} onClick={onDiscard}>

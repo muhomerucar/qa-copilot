@@ -246,6 +246,12 @@ export function useLiveSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridge]);
 
+  // Paketlenmeden durmuş yeniden test kaydı (ör. panel kapanırken) kaybolmasın
+  const unpackedRetest = Boolean(liveSession.retestIssueKey) && !liveSession.recording;
+  useEffect(() => {
+    if (unpackedRetest) void bridge.retest?.finish().catch(() => undefined);
+  }, [bridge, unpackedRetest]);
+
   /** Yeniden test kaydının uyarısı bulgu sekmesinde görünmez: bildirim olarak verilir. */
   function alertUser(text: string, tone: InlineAlertState['tone'], retest = Boolean(liveSession.retestIssueKey)) {
     if (retest) notify(text);
@@ -294,8 +300,9 @@ export function useLiveSession({
     try {
       if (liveSession.retestIssueKey) {
         // Yeniden test bulgu paketine dönüşmez: arka plan kendi yerine yazıp `retest.onCaptured` ile bildirir
+        setCapturingLive(true);
         await bridge.retest?.finish();
-        notify('Kayıt durduruldu; kanıtlar incelemeye hazır');
+        notify('Kayıt durduruldu');
         return;
       }
       const snap = await bridge.stopSession();
@@ -332,6 +339,7 @@ export function useLiveSession({
     } catch {
       alertUser('Kayıt durdurulurken bağlantı hatası oluştu.', 'warn');
     } finally {
+      setCapturingLive(false);
       stoppingRef.current = false;
     }
   }

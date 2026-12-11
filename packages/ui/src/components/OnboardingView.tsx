@@ -1,28 +1,12 @@
-import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { Lock, Upload } from 'lucide-react';
-import { MAX_BUNDLE_SCREENSHOTS, type EvidenceFile } from '@qa-copilot/core';
-import type { LiveSessionSnapshot } from '../host-bridge.js';
 import { LiveSessionPanel } from './LiveSessionPanel.js';
-
-type LivePanelProps = ComponentProps<typeof LiveSessionPanel>;
 
 export interface OnboardingViewProps {
   isExtension: boolean;
-  liveSession: LiveSessionSnapshot;
-  liveScreenshots: EvidenceFile[];
-  capturingLive: boolean;
-  /** Köprü ekran görüntüsü çekmeyi / sekmeye dönmeyi desteklemiyorsa undefined (düğme gizlenir). */
-  onCaptureScreenshot: LivePanelProps['onCaptureScreenshot'];
-  onFocusTab: LivePanelProps['onFocusTab'];
-  onRequestSitePermission?: LivePanelProps['onRequestSitePermission'];
-  /** İzleme listesi açıksa listedeki adres sayısı. */
-  trackedCount?: number | undefined;
-  onRemoveScreenshot: LivePanelProps['onRemoveScreenshot'];
-  onCaptureBug: LivePanelProps['onCapture'];
-  onStopLive: LivePanelProps['onStop'];
-  onDiscardLive?: LivePanelProps['onDiscard'];
+  /** Kayıt sürerken gösterilen canlı panel. */
+  livePanel: ComponentProps<typeof LiveSessionPanel>;
   onStartLive: () => void;
-  networkInspector?: ReactNode;
   isDragOver: boolean;
   onDragOverChange: (value: boolean) => void;
   onFilesDropped: (files: FileList) => void;
@@ -35,27 +19,16 @@ export interface OnboardingViewProps {
 /** İlk açılış: canlı kayıt (eklenti), dosya bırakma alanı, örnek vaka ve "Nasıl işler?" özeti. */
 export function OnboardingView({
   isExtension,
-  liveSession,
-  liveScreenshots,
-  capturingLive,
-  onCaptureScreenshot,
-  onFocusTab,
-  onRequestSitePermission,
-  onRemoveScreenshot,
-  onCaptureBug,
-  onStopLive,
-  onDiscardLive,
+  livePanel,
   onStartLive,
-  networkInspector,
   isDragOver,
   onDragOverChange,
   onFilesDropped,
   onOpenFilePicker,
   pasteShortcut,
   onStartSample,
-  trackedCount,
 }: OnboardingViewProps) {
-  const recording = isExtension && liveSession.recording;
+  const recording = isExtension && livePanel.session.recording;
   // Kayıt bu düğmeyle başladıysa canlı nokta bir kez "yanar"; panel kayıt sürerken yeniden açılırsa oynamaz
   const [startedHere, setStartedHere] = useState(false);
 
@@ -75,22 +48,7 @@ export function OnboardingView({
 
         {isExtension &&
           (recording ? (
-            <LiveSessionPanel
-              session={liveSession}
-              screenshots={liveScreenshots}
-              maxScreenshots={MAX_BUNDLE_SCREENSHOTS}
-              capturing={capturingLive}
-              onCaptureScreenshot={onCaptureScreenshot}
-              onRemoveScreenshot={onRemoveScreenshot}
-              onCapture={onCaptureBug}
-              onStop={onStopLive}
-              onDiscard={onDiscardLive}
-              onFocusTab={onFocusTab}
-              onRequestSitePermission={onRequestSitePermission}
-              trackedCount={trackedCount}
-              justStarted={startedHere}
-              networkInspector={networkInspector}
-            />
+            <LiveSessionPanel {...livePanel} justStarted={startedHere} />
           ) : (
             <div className="qc-card is-focus qc-card-pad qc-stack qc-gap-3">
               <button

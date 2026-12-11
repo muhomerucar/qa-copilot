@@ -1,13 +1,14 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Camera, ExternalLink, RefreshCw } from 'lucide-react';
 import { MAX_BUNDLE_SCREENSHOTS, type TeamConfig } from '@qa-copilot/core';
 import { MAX_RETEST_NOTE_CHARS } from '@qa-copilot/jira-kit';
 import type { RedactionOptions } from '@qa-copilot/redaction';
-import { supportsRetest, type HostBridge, type UiPreferences } from '../host-bridge.js';
+import { supportsRetest, type HostBridge, type LiveSessionSnapshot, type UiPreferences } from '../host-bridge.js';
 import { formatRetestByteLimit, useRetest } from '../hooks/useRetest.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { DisclosureSection } from './DisclosureSection.js';
 import { EvidenceCard } from './EvidenceCard.js';
+import { RetestEvidence } from './RetestEvidence.js';
 import { ScreenshotEditorModal } from './ScreenshotEditorModal.js';
 import { StateView } from './StateView.js';
 
@@ -21,6 +22,11 @@ export interface RetestViewProps {
   active?: boolean;
   onOpenSettings?: () => void;
   onBackToFinding?: () => void;
+  session?: LiveSessionSnapshot | undefined;
+  onStartRecording?: ((issueKey: string) => Promise<void>) | undefined;
+  /** Yeniden test kaydı sürerken canlı kayıt ekranı; bağlantı o an kopsa da kayıt bitirilebilir. */
+  recordingPanel?: ReactNode;
+  onCopyText: (text: string, label: string) => void;
 }
 
 const formatNumber = new Intl.NumberFormat('tr-TR');
@@ -35,10 +41,16 @@ export function RetestView({
   active = true,
   onOpenSettings,
   onBackToFinding,
+  session,
+  onStartRecording,
+  recordingPanel,
+  onCopyText,
 }: RetestViewProps) {
   const fieldsId = useId();
   const [descOpen, setDescOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [starting, setStarting] = useState(false);
 
   const retest = useRetest({
     bridge,
@@ -47,7 +59,21 @@ export function RetestView({
     onChangePrefs,
     teamProjects,
     active,
+    session,
   });
+
+  const leaveDialog = confirmLeave && (
+    <ConfirmDialog
+      title="Yeniden test silinsin mi?"
+      description="Toplanan kanıtlar ve yazdığın sonuç silinir. Bu işlem geri alınamaz."
+      confirmLabel="Sil ve hata seç"
+      onCancel={() => setConfirmLeave(false)}
+      onConfirm={() => {
+        setConfirmLeave(false);
+        retest.backToList(false);
+      }}
+    />
+  );
 
   if (!supportsRetest(bridge)) {
     return (
@@ -58,6 +84,19 @@ export function RetestView({
         actionLabel={onBackToFinding && 'Bulgu kaydına dön'}
         onAction={onBackToFinding}
       />
+    );
+  }
+
+  if (retest.recordingKey) {
+    const recorded = retest.selectedIssue?.key === retest.recordingKey ? retest.selectedIssue : null;
+    return (
+      <div className="qc-stack qc-execution-form">
+        <div>
+          <h1 className="qc-page-title">{retest.recordingKey} yeniden test ediliyor</h1>
+          {recorded && <p className="qc-page-sub">{recorded.summary}</p>}
+        </div>
+        {recordingPanel}
+      </div>
     );
   }
 
@@ -79,8 +118,28 @@ export function RetestView({
     );
   }
 
-  if (retest.hasPat === null) {
+  if (retest.hasPat === null || !retest.restored) {
     return <StateView variant="loading" title="Jira bağlantısı kontrol ediliyor…" lines={2} />;
+  }
+
+  if (retest.incomingKey && retest.incomingKey !== retest.selectedIssue?.key) {
+    return retest.incomingError ? (
+      <div className="qc-stack qc-execution-form">
+        <StateView
+          variant="error"
+          title={`${retest.incomingKey} açılamadı`}
+          description={retest.incomingError}
+          actionLabel="Tekrar dene"
+          onAction={retest.retryIncoming}
+        />
+        <button type="button" className="qc-link-btn" onClick={() => setConfirmLeave(true)}>
+          Başka hata seç
+        </button>
+        {leaveDialog}
+      </div>
+    ) : (
+      <StateView variant="loading" title={`${retest.incomingKey} açılıyor…`} lines={3} />
+    );
   }
 
   // İlk kullanım veya proje/durum değişikliği (A2)
@@ -210,14 +269,18 @@ export function RetestView({
   if (retest.selectedIssue && retest.savedResult) {
     const result = retest.savedResult;
     const outcomeText = retest.outcome === 'fixed' ? 'Düzelmiş' : 'Düzelmemiş';
-    const shotCount = result.attachmentResults.length;
+    const shotCount = result.attachmentResults.filter(({ filename }) => filename.endsWith('.png')).length;
+    const parts = [
+      `“${outcomeText}” sonucu`,
+      ...(shotCount > 0 ? [`${shotCount} ekran görüntüsü`] : []),
+      ...(shotCount < result.attachmentResults.length ? ['günlükler'] : []),
+    ];
     return (
       <div className="qc-stack qc-execution-form">
         <div>
           <h1 className="qc-page-title">Yeniden test kaydedildi</h1>
           <p className="qc-page-sub">
-            {result.issueKey} kaydına “{outcomeText}” sonucu
-            {shotCount > 0 ? `, ${shotCount} ekran görüntüsü` : ''} ve yorum eklendi.
+            {result.issueKey} kaydına {parts.join(', ')} ve yorum eklendi.
           </p>
         </div>
 
@@ -401,6 +464,10 @@ export function RetestView({
 
   // Ekran 2 — Seçilen hatayı yeniden test et ve sonucu gönder (A5, A8-A12)
   const issue = retest.selectedIssue;
+  const attachments = [
+    ...retest.screenshots.map((shot, idx) => [`${idx + 1}. görüntü`, shot.name] as const),
+    ...(retest.logsFilename ? [['Günlükler', retest.logsFilename] as const] : []),
+  ].filter(([, filename]) => retest.attachmentStates[filename]);
   const canSubmit =
     Boolean(retest.outcome) &&
     !retest.permissionBlockedError &&
@@ -408,20 +475,14 @@ export function RetestView({
     !retest.oversizedScreenshot &&
     retest.busy === null;
 
-  return (
-    <form
-      className="qc-stack qc-execution-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        retest.submit();
-      }}
-    >
+  const issueHead = (
+    <>
       <div className="qc-row-center">
         <button
           type="button"
           className="qc-link-btn"
-          disabled={retest.busy !== null}
-          onClick={() => retest.backToList(false)}
+          disabled={retest.busy !== null || starting}
+          onClick={() => (retest.hasWork ? setConfirmLeave(true) : retest.backToList(false))}
         >
           Başka hata seç
         </button>
@@ -455,10 +516,63 @@ export function RetestView({
           <span>{retest.permissionBlockedError}</span>
         </div>
       )}
+    </>
+  );
+
+  if (retest.stage === 'test') {
+    const findingRecording = session?.recording;
+    return (
+      <div className="qc-stack qc-execution-form">
+        {issueHead}
+        {leaveDialog}
+        {findingRecording ? (
+          <StateView
+            variant="empty"
+            title="Bulgu kaydı sürüyor"
+            description="Yeniden test için önce onu durdur."
+            actionLabel={onBackToFinding && 'Bulgu kaydına dön'}
+            onAction={onBackToFinding}
+          />
+        ) : (
+          <div className="qc-card is-focus qc-card-pad qc-stack qc-gap-3">
+            <button
+              type="button"
+              className="qc-btn qc-btn-primary qc-btn-lg qc-rec-btn"
+              aria-describedby={`${fieldsId}-record-hint`}
+              disabled={starting || Boolean(retest.permissionBlockedError)}
+              onClick={() => {
+                setStarting(true);
+                void onStartRecording?.(issue.key).finally(() => setStarting(false));
+              }}
+            >
+              <span className="qc-rec-mark" aria-hidden="true" />
+              Kaydı başlat
+            </button>
+            <p id={`${fieldsId}-record-hint`} className="qc-page-sub qc-m-0">
+              Test edeceğin sayfayı aç, sonra kaydı başlat.
+            </p>
+          </div>
+        )}
+        <button type="button" className="qc-link-btn" disabled={starting} onClick={retest.skipRecording}>
+          Kayıt almadan sonucu gir
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className="qc-stack qc-execution-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        retest.submit();
+      }}
+    >
+      {issueHead}
 
       {retest.attachmentDisabled && (
         <div className="qc-inline-alert is-danger" role="alert">
-          <span>Jira’da dosya ekleme özelliği kapalı; görüntü eklenemiyor.</span>
+          <span>Jira’da dosya ekleme özelliği kapalı; ek gönderilemiyor.</span>
         </div>
       )}
 
@@ -472,30 +586,44 @@ export function RetestView({
       )}
 
       {retest.screenshots.length > 0 && (
-        <>
-          <EvidenceCard
-            screenshots={retest.screenshots}
-            onHideAreas={retest.busy ? undefined : (id) => retest.setEditingId(id)}
-            onRemoveScreenshot={retest.busy ? undefined : retest.removeScreenshot}
-          />
-          {retest.screenshots.some((shot) => shot.attachmentState) && (
-            <div role="status" className="qc-stack qc-gap-3">
-              {retest.screenshots.map((shot, idx) =>
-                shot.attachmentState ? (
-                  <p key={shot.id} className="qc-row-meta qc-m-0">
-                    {idx + 1}. görüntü ({shot.name}):{' '}
-                    {shot.attachmentState === 'confirmed' ? 'Jira’da kayıtlı.' : 'eksik, yeniden denenecek.'}
-                  </p>
-                ) : null,
-              )}
-            </div>
-          )}
-        </>
+        <EvidenceCard
+          screenshots={retest.screenshots}
+          onHideAreas={retest.busy ? undefined : (id) => retest.setEditingId(id)}
+          onRemoveScreenshot={retest.busy ? undefined : retest.removeScreenshot}
+        />
+      )}
+
+      {retest.bundle && (
+        <RetestEvidence
+          bundle={retest.bundle}
+          errorCount={retest.errorCount}
+          includeSteps={retest.includeSteps}
+          includeErrors={retest.includeErrors}
+          requestIds={retest.requestIds}
+          maskedCount={retest.maskedCount}
+          disabled={retest.busy !== null}
+          onIncludeSteps={retest.setIncludeSteps}
+          onIncludeErrors={retest.setIncludeErrors}
+          onToggleRequests={retest.toggleRequests}
+          onRemoveStep={retest.removeStep}
+          onCopyText={onCopyText}
+        />
+      )}
+
+      {attachments.length > 0 && (
+        <div role="status" className="qc-stack qc-gap-3">
+          {attachments.map(([label, filename]) => (
+            <p key={filename} className="qc-row-meta qc-m-0">
+              {label} ({filename}):{' '}
+              {retest.attachmentStates[filename] === 'confirmed' ? 'Jira’da kayıtlı.' : 'eksik, yeniden denenecek.'}
+            </p>
+          ))}
+        </div>
       )}
 
       {retest.unconfirmedHint && (
         <p className="qc-row-meta qc-m-0" role="status">
-          Önceki görsel Jira’ya yüklenmiş olabilir; güncellenen görseller yeni kimlikle gönderilir.
+          Önceki ekler Jira’ya yüklenmiş olabilir; güncellenen ekler yeni kimlikle gönderilir.
         </p>
       )}
 
@@ -513,7 +641,7 @@ export function RetestView({
               type="button"
               aria-pressed={retest.outcome === 'fixed'}
               disabled={retest.busy !== null}
-              onClick={() => retest.setOutcome('fixed')}
+              onClick={() => retest.chooseOutcome('fixed')}
             >
               Düzelmiş
             </button>
@@ -521,7 +649,7 @@ export function RetestView({
               type="button"
               aria-pressed={retest.outcome === 'not-fixed'}
               disabled={retest.busy !== null}
-              onClick={() => retest.setOutcome('not-fixed')}
+              onClick={() => retest.chooseOutcome('not-fixed')}
             >
               Düzelmemiş
             </button>
@@ -606,6 +734,7 @@ export function RetestView({
         {retest.busy === 'capture' && 'Ekran görüntüsü alınıyor…'}
       </div>
 
+      {leaveDialog}
       {retest.statusPrompt && (
         <ConfirmDialog
           title={`${issue.key} artık “${retest.statusPrompt.currentStatusName}” durumunda`}
