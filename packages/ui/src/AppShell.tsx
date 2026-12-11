@@ -47,7 +47,7 @@ import { isJiraExportEnabled, type HostBridge, type LlmConnectionTarget, type Re
 import { llmPrefsFromTeamConfig } from './llm-prefs.js';
 import { isMacPlatform } from './platform.js';
 import { createSampleEvidenceBundle, generateSampleScreenshotDataUrl } from './sample-data.js';
-import { ExecutionEvidenceView, GuideModal, JiraExportView, preloadScreens, ScreenshotEditorModal, SettingsView } from './screens.js';
+import { ExecutionEvidenceView, GuideModal, JiraExportView, preloadScreens, RetestView, ScreenshotEditorModal, SettingsView } from './screens.js';
 import { ViewTabs, tabPanelProps } from './components/ViewTabs.js';
 import { BundleSummaryAside } from './components/BundleSummaryAside.js';
 import { AiAssistPanel } from './components/AiAssistPanel.js';
@@ -113,7 +113,7 @@ const TONES = [
   ['technical', 'Teknik'],
 ] as const;
 const DEFAULT_SELECTION: EvidenceSelection = { screenshot: true, errors: true, steps: true, files: true };
-const WORK_VIEWS = [['finding', 'Bulgu kaydı'], ['execution', 'Koşum kanıtı']] as const;
+const WORK_VIEWS = [['finding', 'Bulgu kaydı'], ['execution', 'Koşum kanıtı'], ['retest', 'Yeniden test']] as const;
 type WorkView = (typeof WORK_VIEWS)[number][0];
 
 export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = false }: AppShellProps) {
@@ -131,9 +131,11 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
   const workTabsId = useId();
   const [workView, setWorkView] = useState<WorkView>('finding');
   const [executionVisited, setExecutionVisited] = useState(false);
-  // Sekmeler bağlantıdan bağımsız hep görünür; eksik Jira bağlantısını Koşum kanıtı ekranı söyler.
+  const [retestVisited, setRetestVisited] = useState(false);
+  // Sekmeler bağlantıdan bağımsız hep görünür; eksik Jira bağlantısını ilgili sekme söyler.
   const showWorkTabs = !showSettings;
   const showExecutionView = showWorkTabs && workView === 'execution';
+  const showRetestView = showWorkTabs && workView === 'retest';
   const [bundle, setBundleUnchecked] = useState<EvidenceBundle | null>(initialBundle);
   const [inlineAlert, setInlineAlert] = useState<InlineAlertState | null>(null);
   const [copiedDraft, setCopiedDraft] = useState(false);
@@ -776,7 +778,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     notify,
     teamConfig,
     // Diğer ekran ve diyaloglardaki yapıştırma yeni kanıt olarak yakalanmaz.
-    pasteBlocked: showSettings || showJiraExportView || showExecutionView || blurTargetId !== null || showGuide || showReproductionEditor || confirmNewRecord || confirmDiscard,
+    pasteBlocked: showSettings || showJiraExportView || showExecutionView || showRetestView || blurTargetId !== null || showGuide || showReproductionEditor || confirmNewRecord || confirmDiscard,
     dropAnywhere: bundle !== null && step === 1,
     pasteBlockedReason:
       bundle === null
@@ -1051,10 +1053,11 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
 
       {/* 1. YALIN ÜST ÇUBUK — marka mührü + aynı hiza rayı */}
       <AppHeader
-        hasBundle={bundle !== null && !showExecutionView}
+        hasBundle={bundle !== null && !showExecutionView && !showRetestView}
         showSettings={showSettings}
-        showJiraExportView={showJiraExportView && !showExecutionView}
+        showJiraExportView={showJiraExportView && !showExecutionView && !showRetestView}
         showExecutionView={showExecutionView}
+        showRetestView={showRetestView}
         extensionRecording={bridge.mode === 'extension' && liveSession.recording}
         liveStartedAt={liveSession.startedAt}
         onStopLive={handleStopLiveSession}
@@ -1069,6 +1072,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
           onChange={(view) => {
             setWorkView(view);
             if (view === 'execution') setExecutionVisited(true);
+            if (view === 'retest') setRetestVisited(true);
           }}
         />
       )}
@@ -1100,13 +1104,13 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       )}
 
       {/* 2. SAKİN 3 ADIMLI İLERLEME ÇUBUĞU (Semantik <ol> listesi — Dalga 4.8) */}
-      {bundle && !showSettings && !showJiraExportView && !showExecutionView && (
+      {bundle && !showSettings && !showJiraExportView && !showExecutionView && !showRetestView && (
         <FlowStepper step={step} onStepChange={goToStep} privacyReview={privacyReview} />
       )}
 
       {/* 3. ANA İÇERİK */}
       <main className="qc-main">
-        <div {...(showWorkTabs ? tabPanelProps(workTabsId, 'finding') : {})} hidden={showExecutionView}>
+        <div {...(showWorkTabs ? tabPanelProps(workTabsId, 'finding') : {})} hidden={showExecutionView || showRetestView}>
         {inlineAlert && !showSettings && !showJiraExportView && (
           <div
             className={`qc-inline-alert ${inlineAlert.tone === 'danger' ? 'is-danger' : ''}`}
@@ -1668,10 +1672,27 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             )}
           </div>
         )}
+        {(showWorkTabs || retestVisited) && (
+          <div {...tabPanelProps(workTabsId, 'retest')} hidden={!showRetestView}>
+            {retestVisited && (
+              <RetestView
+                bridge={bridge}
+                prefs={prefs}
+                redactionOptions={redactionOptions}
+                teamProjects={teamConfig?.jira?.projects}
+                onChangePrefs={setPrefs}
+                notify={notify}
+                active={showRetestView}
+                onOpenSettings={() => setSettingsEntry('jira')}
+                onBackToFinding={() => setWorkView('finding')}
+              />
+            )}
+          </div>
+        )}
       </main>
 
       {/* 4. YAPIŞKAN ALT ÇUBUK — Her adımda en fazla 1 birincil + 1 ikincil aksiyon */}
-      {bundle && !showSettings && !showJiraExportView && !showExecutionView && (
+      {bundle && !showSettings && !showJiraExportView && !showExecutionView && !showRetestView && (
         <FlowFooter
           step={step}
           selectedCount={selectedCount}
@@ -1685,7 +1706,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       )}
 
       {/* ODAKLI GÖRSEL BLUR MODALI */}
-      {!showExecutionView && blurTargetFile?.dataUrl && (
+      {!showExecutionView && !showRetestView && blurTargetFile?.dataUrl && (
         <ScreenshotEditorModal
           file={{ ...blurTargetFile, dataUrl: blurTargetFile.dataUrl }}
           onSave={(updated) => setBundle((prev) => prev ? {

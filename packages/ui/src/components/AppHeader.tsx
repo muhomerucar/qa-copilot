@@ -7,6 +7,7 @@ export interface AppHeaderProps {
   showSettings: boolean;
   showJiraExportView: boolean;
   showExecutionView?: boolean;
+  showRetestView?: boolean;
   /** Eklenti kipinde canlı kayıt sürüyor mu. */
   extensionRecording: boolean;
   liveStartedAt: LiveSessionSnapshot['startedAt'];
@@ -27,6 +28,7 @@ export function AppHeader({
   showSettings,
   showJiraExportView,
   showExecutionView,
+  showRetestView,
   extensionRecording,
   liveStartedAt,
   onStopLive,
@@ -35,7 +37,7 @@ export function AppHeader({
   onToggleSettings,
   appVersion,
 }: AppHeaderProps) {
-  const liveGroupVisible = extensionRecording && (hasBundle || showSettings || showJiraExportView || showExecutionView);
+  const liveGroupVisible = extensionRecording && (hasBundle || showSettings || showJiraExportView || showExecutionView || showRetestView);
   return (
     <header className={`qc-header ${hasBundle && !showSettings ? 'has-bundle' : ''}`}>
       <div className="qc-header-inner">
