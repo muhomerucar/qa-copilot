@@ -185,7 +185,7 @@ Bir ekran veya bileşen tamamlandı sayılmadan önce şu 4 denetimden geçirilm
 
 ## 11. Bundle Bütçesi
 
-* Side Panel: açılışta JS ≤ 660 KB (sonradan yüklenenlerle ≤ 700 KB), CSS ≤ 54 KB, font ≤ 240 KB; sayfaya enjekte edilen betikler ≤ 30 KB (`apps/extension/scripts/build-extension.mjs`, aşılırsa build düşer). Güncel ölçüm `pnpm build:ext` çıktısındadır. Bütçe büyük bir bağımlılığın sessizce girmesini yakalamak içindir; özellik kodu için bayt pazarlığı yapılmaz, ama yeni bağımlılık eklerken boyutuna bak.
+* Side Panel: açılışta JS ≤ 660 KB (sonradan yüklenenlerle ≤ 730 KB), CSS ≤ 54 KB, font ≤ 240 KB; sayfaya enjekte edilen betikler ≤ 30 KB (`apps/extension/scripts/build-extension.mjs`, aşılırsa build düşer). Güncel ölçüm `pnpm build:ext` çıktısındadır. Bütçe büyük bir bağımlılığın sessizce girmesini yakalamak içindir; özellik kodu için bayt pazarlığı yapılmaz, ama yeni bağımlılık eklerken boyutuna bak.
 * Derleme hedefi `manifest.json` `minimum_chrome_version`'dan gelir (114, Side Panel API) ve lisans yorumları dosya sonunda tekilleştirilir (`legalComments: 'eof'`); bu iki ayar ≈ 11 KB JS kazandırır, geri alma.
 * Aşılırsa önce neyin büyüdüğünü bul (yeni bağımlılık? tüm font alt kümeleri? ölü/yinelenen kural?). Bütçeyi yükseltmek son çaredir ve **kullanıcı kararıdır**; gerekçesi `build-extension.mjs` içindeki bütçe yorumuna yazılır (geçmiş artışlar orada ve git log'da).
 

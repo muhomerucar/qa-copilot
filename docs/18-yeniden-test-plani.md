@@ -1,6 +1,6 @@
 # Yeniden test: ister analizi ve geliştirme planı
 
-**Tarih:** 11 Aralık 2026 · **Kaynak:** kullanıcı talebi · **Hedef sürüm:** v0.6.0 · **Durum:** Dalga 1 Antigravity'ye devredildi (kod yazılmadı)
+**Tarih:** 11 Aralık 2026 · **Kaynak:** kullanıcı talebi · **Hedef sürüm:** v0.6.0 · **Durum:** Dalga 1 tamamlandı, yayımlanmadı; kullanıcı kurumsal Jira'da deneyecek. Dalga 2 ve 3 bekliyor
 
 ## 1. İster analizi
 
