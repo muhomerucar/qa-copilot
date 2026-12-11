@@ -53,6 +53,28 @@ import {
 import { encodeTextFile, UTF8_TEXT_MIME } from './text-file.js';
 import { bytesToBase64, stripImageMetadataFromDataUrl } from './image-metadata.js';
 import { JiraHttpError } from './jira-errors.js';
+import {
+  RetestError,
+  RetestIssueDetailSchema,
+  RetestIssueKeyInputSchema,
+  RetestIssuesResultSchema,
+  RetestListInputSchema,
+  RetestNumericIdSchema,
+  RetestProjectKeySchema,
+  RetestStatusCatalogSchema,
+  RetestSubmitInputSchema,
+  RetestSubmitResultSchema,
+  retestMarker,
+  type RetestAttachmentMeta,
+  type RetestAttachmentResult,
+  type RetestIssueDetail,
+  type RetestIssuesResult,
+  type RetestListInput,
+  type RetestPermissions,
+  type RetestStatusCatalog,
+  type RetestSubmitInput,
+  type RetestSubmitResult,
+} from './retest.js';
 
 export { JiraIssueTypeNotFoundError, JiraHttpError };
 
@@ -190,6 +212,94 @@ const ExistingArtifactsSchema = z.object({
     })).optional(),
   }),
 });
+
+const JiraIdStringSchema = z.union([z.string(), z.number().int().nonnegative()]).transform((v) => String(v).trim());
+const RetestProjectStatusesResponseSchema = z.array(z.object({
+  id: JiraIdStringSchema,
+  name: z.string().trim().min(1).max(255),
+  subtask: z.boolean().default(false),
+  statuses: z.array(z.object({
+    id: JiraIdStringSchema,
+    name: z.string().trim().max(200),
+  })).max(500).default([]),
+})).max(500);
+
+const JiraUserDisplaySchema = z.object({
+  displayName: z.string().max(255).nullish(),
+  name: z.string().max(255).nullish(),
+}).nullish();
+
+const JiraRetestIssueFieldsSchema = z.object({
+  summary: z.string().max(1000).nullish(),
+  description: z.string().max(50_000).nullish(),
+  status: z.object({
+    id: JiraIdStringSchema.optional(),
+    name: z.string().max(200).optional(),
+  }).nullish(),
+  updated: z.string().max(64).nullish(),
+  assignee: JiraUserDisplaySchema,
+  reporter: JiraUserDisplaySchema,
+  issuetype: z.object({ name: z.string().max(200).optional() }).nullish(),
+  attachment: z.array(z.object({
+    filename: z.string().max(500),
+    size: z.number().nonnegative(),
+  })).max(1000).optional(),
+});
+
+const JiraRetestSearchResponseSchema = z.object({
+  total: z.number().int().nonnegative().optional(),
+  issues: z.array(z.object({
+    key: JiraIssueKeySchema,
+    fields: JiraRetestIssueFieldsSchema.optional(),
+  })).max(200),
+});
+
+const JiraRetestIssueResponseSchema = z.object({
+  key: JiraIssueKeySchema,
+  fields: JiraRetestIssueFieldsSchema,
+});
+
+const JiraMyPermissionsResponseSchema = z.object({
+  permissions: z.record(z.string().max(120), z.object({
+    key: z.string().max(120).optional(),
+    name: z.string().max(255).optional(),
+    havePermission: z.boolean(),
+  })),
+});
+
+const JiraAttachmentMetaResponseSchema = z.object({
+  enabled: z.boolean(),
+  uploadLimit: z.number().nonnegative().optional(),
+});
+
+const JiraCommentPageResponseSchema = z.object({
+  startAt: z.number().int().nonnegative().default(0),
+  maxResults: z.number().int().positive().default(50),
+  total: z.number().int().nonnegative().default(0),
+  comments: z.array(z.object({
+    id: JiraIdStringSchema.optional(),
+    body: z.string().nullish(),
+  })).max(200).default([]),
+});
+
+const COMMENT_PAGE_SIZE = 50;
+const formatByteNumber = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 1 });
+
+function formatByteLimit(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${formatByteNumber.format(bytes / (1024 * 1024))} MB`;
+  if (bytes >= 1024) return `${formatByteNumber.format(bytes / 1024)} KB`;
+  return `${bytes} bayt`;
+}
+
+function userLabel(user: z.infer<typeof JiraUserDisplaySchema>): string | undefined {
+  const clean = user?.displayName?.trim() || user?.name?.trim();
+  return clean ? redactText(clean).sanitized.slice(0, 255) : undefined;
+}
+
+function flattenSummary(raw: string | null | undefined, fallback: string): string {
+  const flat = (raw ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  return flat ? redactText(flat).sanitized.slice(0, 500) : fallback;
+}
 
 function unconfirmedCreation(): JiraSubmissionResult {
   return {
@@ -915,28 +1025,9 @@ export class JiraRestClient {
     }
 
     if (!createRes.ok) {
-      let fieldErrors: Record<string, string> | undefined;
-      let errorMessage = this.httpError('Jira kaydı oluşturulamadı', createRes).message;
-      try {
-        const errBody = JiraErrorResponseSchema.parse(await createRes.json());
-        const stripCredentials = (message: string) => {
-          const pat = this.cfg.pat.trim();
-          const clean = message.replaceAll(this.authHeader, '[gizli]');
-          return pat ? clean.replaceAll(pat, '[gizli]') : clean;
-        };
-        if (errBody.errors && Object.keys(errBody.errors).length > 0) {
-          fieldErrors = Object.fromEntries(Object.entries(errBody.errors).map(([id, message]) =>
-            [stripCredentials(id), stripCredentials(message)]));
-        }
-        if (errBody.errorMessages && errBody.errorMessages.length > 0) {
-          errorMessage = errBody.errorMessages.map(stripCredentials).join(' | ');
-        } else if (fieldErrors) {
-          // Yalnızca alan hataları geldiyse "HTTP 400" yerine Jira'nın kendi açıklaması gösterilir
-          errorMessage = describeJiraFieldErrors(fieldErrors);
-        }
-      } catch {
-        // JSON gövde yoksa genel mesaj korunur
-      }
+      const parsedError = await this.readJiraError(createRes, 'Jira kaydı oluşturulamadı');
+      const fieldErrors = parsedError.fieldErrors;
+      const errorMessage = parsedError.errorMessage;
 
       // `labels` oluşturma ekranında yoksa tüm labels alanını temizleyip tek seferlik yeniden dene
       if (
@@ -973,6 +1064,487 @@ export class JiraRestClient {
     const created = JiraCreateResponseSchema.safeParse(await createRes.json().catch(() => null));
     if (!created.success) return unconfirmedCreation();
     return this.uploadArtifacts(created.data.key, payload.attachments, payload.issueLinks);
+  }
+
+  /** Yeniden test (Data Center REST v2): proje durumlarını hata tipinden (pickDefaultIssueType) okur. */
+  async listRetestStatuses(projectKey: string, preferredIssueType?: string): Promise<RetestStatusCatalog> {
+    if (this.cfg.target !== 'data-center') {
+      throw new RetestError('Yeniden test için Jira Data Center bağlantısı seç.');
+    }
+    const key = RetestProjectKeySchema.safeParse(projectKey);
+    if (!key.success) throw new RetestError('Geçerli bir Jira proje anahtarı seç.');
+    const res = await this.fetchImpl(`${this.baseUrl}${this.apiBase}/project/${encodeURIComponent(key.data)}/statuses`, {
+      method: 'GET',
+      headers: this.jsonHeaders(),
+    });
+    if (!res.ok) throw this.httpError('Proje durumları alınamadı', res);
+    const groups = RetestProjectStatusesResponseSchema.parse(await res.json());
+    const picked = pickDefaultIssueType(groups, preferredIssueType);
+    const preferredNorm = preferredIssueType?.trim().toLowerCase();
+    const pickedNorm = picked?.name.trim().toLowerCase();
+    const matchedBugType = Boolean(
+      picked &&
+        ((preferredNorm && pickedNorm === preferredNorm) ||
+          (pickedNorm && DEFAULT_ISSUE_TYPE_NAMES.includes(pickedNorm))),
+    );
+    const pickedGroup = picked ? groups.find((g) => g.id === picked.id) : undefined;
+    const sourceGroups =
+      matchedBugType && pickedGroup && pickedGroup.statuses.length > 0
+        ? [pickedGroup]
+        : groups.filter((g) => !g.subtask).length > 0
+          ? groups.filter((g) => !g.subtask)
+          : groups;
+
+    const seen = new Set<string>();
+    const statuses: Array<{ id: string; name: string }> = [];
+    for (const group of sourceGroups) {
+      for (const s of group.statuses) {
+        const id = RetestNumericIdSchema.safeParse(s.id);
+        const name = s.name.trim();
+        if (!id.success || !name || seen.has(id.data)) continue;
+        seen.add(id.data);
+        statuses.push({ id: id.data, name: name.slice(0, 200) });
+      }
+    }
+
+    const validIssueTypeId = matchedBugType && picked ? RetestNumericIdSchema.safeParse(picked.id) : null;
+    return RetestStatusCatalogSchema.parse({
+      projectKey: key.data,
+      ...(validIssueTypeId?.success && picked ? { issueTypeId: validIssueTypeId.data, issueTypeName: picked.name.slice(0, 200) } : {}),
+      statuses,
+    });
+  }
+
+  /** Yeniden test (Data Center REST v2): yalnız doğrulanmış proje anahtarı ve sayısal kimliklerle JQL kurar. */
+  async listRetestIssues(input: RetestListInput): Promise<RetestIssuesResult> {
+    if (this.cfg.target !== 'data-center') {
+      throw new RetestError('Yeniden test için Jira Data Center bağlantısı seç.');
+    }
+    const parsed = RetestListInputSchema.safeParse(input);
+    if (!parsed.success) throw new RetestError('Hata listesi süzgeçlerini kontrol et.');
+    const { projectKey, statusId, issueTypeId, onlyMine, maxResults = 50 } = parsed.data;
+    const clauses = [
+      `project = "${projectKey}"`,
+      ...(issueTypeId ? [`issuetype = ${issueTypeId}`] : []),
+      `status = ${statusId}`,
+      ...(onlyMine ? ['(assignee = currentUser() OR reporter = currentUser())'] : []),
+    ];
+    const jql = `${clauses.join(' AND ')} ORDER BY updated DESC`;
+    const res = await this.fetchImpl(`${this.baseUrl}${this.apiBase}/search`, {
+      method: 'POST',
+      headers: this.jsonHeaders(),
+      body: JSON.stringify({
+        jql,
+        startAt: 0,
+        maxResults,
+        fields: ['summary', 'status', 'updated', 'assignee', 'reporter', 'issuetype'],
+      }),
+    });
+    if (!res.ok) throw this.httpError('Yeniden test edilecek hatalar alınamadı', res);
+    const data = JiraRetestSearchResponseSchema.parse(await res.json());
+    const issues = data.issues.map((item) => {
+      const f = item.fields;
+      const statusIdParsed = RetestNumericIdSchema.safeParse(f?.status?.id ?? '');
+      const assignee = userLabel(f?.assignee);
+      const reporter = userLabel(f?.reporter);
+      const issueTypeName = f?.issuetype?.name?.trim();
+      const updated = f?.updated?.trim();
+      return {
+        key: item.key,
+        summary: flattenSummary(f?.summary, item.key),
+        ...(statusIdParsed.success ? { statusId: statusIdParsed.data } : {}),
+        statusName: f?.status?.name?.trim() || 'Bilinmiyor',
+        ...(updated ? { updated: updated.slice(0, 64) } : {}),
+        ...(assignee ? { assignee } : {}),
+        ...(reporter ? { reporter } : {}),
+        ...(issueTypeName ? { issueTypeName: issueTypeName.slice(0, 200) } : {}),
+      };
+    });
+    return RetestIssuesResultSchema.parse({
+      projectKey,
+      issues,
+      total: data.total ?? issues.length,
+    });
+  }
+
+  private async readOptionalRetestPermissions(issueKey: string): Promise<RetestPermissions | undefined> {
+    const res = await this.fetchImpl(
+      `${this.baseUrl}${this.apiBase}/mypermissions?issueKey=${encodeURIComponent(issueKey)}`,
+      { method: 'GET', headers: this.jsonHeaders() },
+    ).catch(() => null);
+    if (!res?.ok) return undefined;
+    const parsed = JiraMyPermissionsResponseSchema.safeParse(await res.json().catch(() => null));
+    if (!parsed.success) return undefined;
+    const perms = parsed.data.permissions;
+    const pick = (keyName: string) => {
+      const entry = perms[keyName];
+      if (!entry) return null;
+      return {
+        key: entry.key?.trim() || keyName,
+        ...(entry.name?.trim() ? { name: entry.name.trim() } : {}),
+        havePermission: entry.havePermission,
+      };
+    };
+    return {
+      addComments: pick('ADD_COMMENTS'),
+      createAttachments: pick('CREATE_ATTACHMENTS'),
+      returnedKeys: Object.keys(perms).slice(0, 200),
+    };
+  }
+
+  private async readOptionalAttachmentMeta(): Promise<RetestAttachmentMeta | undefined> {
+    const res = await this.fetchImpl(`${this.baseUrl}${this.apiBase}/attachment/meta`, {
+      method: 'GET',
+      headers: this.jsonHeaders(),
+    }).catch(() => null);
+    if (!res?.ok) return undefined;
+    const parsed = JiraAttachmentMetaResponseSchema.safeParse(await res.json().catch(() => null));
+    if (!parsed.success) return undefined;
+    return {
+      enabled: parsed.data.enabled,
+      ...(parsed.data.uploadLimit !== undefined ? { uploadLimitBytes: Math.trunc(parsed.data.uploadLimit) } : {}),
+    };
+  }
+
+  /** Tek bir hata kaydını, yetkilerini ve ek yükleme sınırını okur. */
+  async getRetestIssue(issueKey: string): Promise<RetestIssueDetail> {
+    if (this.cfg.target !== 'data-center') {
+      throw new RetestError('Yeniden test için Jira Data Center bağlantısı seç.');
+    }
+    const parsedKey = RetestIssueKeyInputSchema.safeParse(issueKey);
+    if (!parsedKey.success) throw new RetestError('Geçerli bir Jira kayıt anahtarı gir (ör. QA-412).');
+    const key = parsedKey.data;
+    const [issueRes, permissions, attachmentMeta] = await Promise.all([
+      this.fetchImpl(
+        `${this.baseUrl}${this.apiBase}/issue/${encodeURIComponent(key)}?fields=summary,description,status,attachment,updated,assignee,reporter,issuetype`,
+        { method: 'GET', headers: this.jsonHeaders() },
+      ),
+      this.readOptionalRetestPermissions(key),
+      this.readOptionalAttachmentMeta(),
+    ]);
+    if (issueRes.status === 404) {
+      throw new RetestError(`${key} kaydı Jira’da bulunamadı (silinmiş olabilir).`);
+    }
+    if (!issueRes.ok) throw this.httpError(`${key} kaydı okunamadı`, issueRes);
+    const data = JiraRetestIssueResponseSchema.parse(await issueRes.json());
+    const f = data.fields;
+    const statusIdParsed = RetestNumericIdSchema.safeParse(f.status?.id ?? '');
+    const rawDesc = f.description ? unixLines(redactText(f.description).sanitized).trim() : '';
+    const assignee = userLabel(f.assignee);
+    const reporter = userLabel(f.reporter);
+    const issueTypeName = f.issuetype?.name?.trim();
+    const updated = f.updated?.trim();
+    return RetestIssueDetailSchema.parse({
+      key: data.key,
+      summary: flattenSummary(f.summary, data.key),
+      ...(statusIdParsed.success ? { statusId: statusIdParsed.data } : {}),
+      statusName: f.status?.name?.trim() || 'Bilinmiyor',
+      ...(updated ? { updated: updated.slice(0, 64) } : {}),
+      ...(assignee ? { assignee } : {}),
+      ...(reporter ? { reporter } : {}),
+      ...(issueTypeName ? { issueTypeName: issueTypeName.slice(0, 200) } : {}),
+      ...(rawDesc ? { description: rawDesc.slice(0, 16_000) } : {}),
+      issueUrl: this.issueUrl(data.key),
+      ...(f.attachment ? { attachments: f.attachment.map((a) => ({ filename: a.filename, size: Math.trunc(a.size) })) } : {}),
+      ...(permissions ? { permissions } : {}),
+      ...(attachmentMeta ? { attachmentMeta } : {}),
+    });
+  }
+
+  private async findRetestComment(
+    issueKey: string,
+    marker: string,
+  ): Promise<{ state: 'found' | 'absent' | 'unreadable'; errorMessage?: string }> {
+    const fetchPage = async (startAt: number) => {
+      const res = await this.fetchImpl(
+        `${this.baseUrl}${this.apiBase}/issue/${encodeURIComponent(issueKey)}/comment?startAt=${startAt}&maxResults=${COMMENT_PAGE_SIZE}`,
+        { method: 'GET', headers: this.jsonHeaders() },
+      ).catch(() => null);
+      if (!res?.ok) {
+        return {
+          ok: false as const,
+          errorMessage: res ? this.httpError('Jira yorumları okunamadı', res).message : 'Jira yorumlarına ulaşılamadı.',
+        };
+      }
+      const parsed = JiraCommentPageResponseSchema.safeParse(await res.json().catch(() => null));
+      if (!parsed.success) return { ok: false as const, errorMessage: 'Jira yorum yanıtı doğrulanamadı.' };
+      return { ok: true as const, page: parsed.data };
+    };
+
+    const first = await fetchPage(0);
+    if (!first.ok) return { state: 'unreadable', errorMessage: first.errorMessage };
+    if (first.page.comments.some((c) => c.body?.includes(marker))) return { state: 'found' };
+
+    let cursor = first.page.startAt + first.page.comments.length;
+    if (cursor < first.page.total) {
+      // Yorumlar 50'şer gelir: son yorumlar için total üzerinden son sayfaya atlanır.
+      let nextStart = Math.max(cursor, first.page.total - (first.page.maxResults || COMMENT_PAGE_SIZE));
+      for (let hop = 0; hop < 3; hop++) {
+        const next = await fetchPage(nextStart);
+        if (!next.ok) return { state: 'unreadable', errorMessage: next.errorMessage };
+        if (next.page.comments.some((c) => c.body?.includes(marker))) return { state: 'found' };
+        cursor = next.page.startAt + next.page.comments.length;
+        if (cursor >= next.page.total || next.page.comments.length === 0) break;
+        nextStart = cursor;
+      }
+    }
+    return { state: 'absent' };
+  }
+
+  private async readJiraError(
+    res: Response,
+    fallbackAction: string,
+  ): Promise<{ fieldErrors?: Record<string, string>; errorMessage: string }> {
+    let fieldErrors: Record<string, string> | undefined;
+    let errorMessage = this.httpError(fallbackAction, res).message;
+    try {
+      const errBody = JiraErrorResponseSchema.parse(await res.json());
+      const stripCredentials = (text: string) => {
+        const pat = this.cfg.pat.trim();
+        const clean = text.replaceAll(this.authHeader, '[gizli]');
+        return pat ? clean.replaceAll(pat, '[gizli]') : clean;
+      };
+      if (errBody.errors && Object.keys(errBody.errors).length > 0) {
+        fieldErrors = Object.fromEntries(
+          Object.entries(errBody.errors).map(([id, text]) => [stripCredentials(id), stripCredentials(text)]),
+        );
+      }
+      if (errBody.errorMessages?.length) {
+        errorMessage = errBody.errorMessages.map(stripCredentials).join(' | ');
+      } else if (fieldErrors) {
+        errorMessage = describeJiraFieldErrors(fieldErrors);
+      }
+    } catch {
+      // JSON gövde yoksa genel mesaj korunur
+    }
+    return { ...(fieldErrors ? { fieldErrors } : {}), errorMessage };
+  }
+
+  /**
+   * Yeniden test kaydına ek ve yorum yazar:
+   * 1. Kaydı, yetkiyi ve yükleme sınırını yeniden okur (durum değiştiyse onay ister).
+   * 2. Önce ekleri mevcut retryArtifacts ile yükler; biri bile eksikse yorum yazmaz.
+   * 3. Tüm ekler doğrulanınca yorumu yazar; yanıt kaybolursa son sayfa yorumları okuyup doğrular.
+   */
+  async submitRetest(input: RetestSubmitInput): Promise<RetestSubmitResult> {
+    if (this.cfg.target !== 'data-center') {
+      throw new RetestError('Yeniden test için Jira Data Center bağlantısı seç.');
+    }
+    const parsed = RetestSubmitInputSchema.safeParse(input);
+    if (!parsed.success) throw new RetestError('Yeniden test bilgilerini ve görüntüleri kontrol et.');
+    const {
+      retestId,
+      issueKey: key,
+      expectedStatusId,
+      allowStatusMismatch,
+      comment,
+      screenshots,
+      commentAttempted,
+    } = parsed.data;
+
+    let issue: RetestIssueDetail;
+    try {
+      issue = await this.getRetestIssue(key);
+    } catch (err) {
+      if (err instanceof RetestError) {
+        return RetestSubmitResultSchema.parse({
+          status: 'failed',
+          issueKey: key,
+          attachmentResults: [],
+          commentStatus: 'missing',
+          errorMessage: err.message.slice(0, 500),
+        });
+      }
+      throw err;
+    }
+    const issueUrl = issue.issueUrl ?? this.issueUrl(key);
+
+    if (expectedStatusId && issue.statusId && issue.statusId !== expectedStatusId && !allowStatusMismatch) {
+      return RetestSubmitResultSchema.parse({
+        status: 'status-changed',
+        issueKey: key,
+        issueUrl,
+        currentStatus: { id: issue.statusId, name: issue.statusName },
+        attachmentResults: [],
+        commentStatus: 'missing',
+      });
+    }
+
+    if (screenshots.length > 0 && issue.permissions?.createAttachments?.havePermission === false) {
+      const label = issue.permissions.createAttachments.name || issue.permissions.createAttachments.key;
+      return RetestSubmitResultSchema.parse({
+        status: 'failed',
+        issueKey: key,
+        issueUrl,
+        attachmentResults: [],
+        commentStatus: 'missing',
+        errorMessage: `Jira ek yükleme yetkisi yok (${label}).`,
+      });
+    }
+    if (issue.permissions?.addComments?.havePermission === false) {
+      const label = issue.permissions.addComments.name || issue.permissions.addComments.key;
+      return RetestSubmitResultSchema.parse({
+        status: 'failed',
+        issueKey: key,
+        issueUrl,
+        attachmentResults: [],
+        commentStatus: 'missing',
+        errorMessage: `Jira yorum ekleme yetkisi yok (${label}).`,
+      });
+    }
+
+    const prefix = 'data:image/png;base64,';
+    const attachments: JiraAttachmentInput[] = screenshots.map((shot) => {
+      const stripped = stripImageMetadataFromDataUrl(`${prefix}${shot.data}`).slice(prefix.length);
+      const bytes = decodeBase64ToBytes(stripped);
+      return {
+        id: shot.filename,
+        filename: shot.filename,
+        mimeType: 'image/png',
+        base64Content: stripped,
+        sizeBytes: bytes.byteLength,
+      };
+    });
+
+    if (attachments.length > 0 && issue.attachmentMeta && !issue.attachmentMeta.enabled) {
+      return RetestSubmitResultSchema.parse({
+        status: 'failed',
+        issueKey: key,
+        issueUrl,
+        attachmentResults: [],
+        commentStatus: 'missing',
+        errorMessage: 'Jira’da dosya ekleme özelliği kapalı.',
+      });
+    }
+    const limitBytes = issue.attachmentMeta?.uploadLimitBytes;
+    if (attachments.length > 0 && limitBytes !== undefined && limitBytes > 0) {
+      const oversized = attachments.find((a) => a.sizeBytes > limitBytes);
+      if (oversized) {
+        return RetestSubmitResultSchema.parse({
+          status: 'failed',
+          issueKey: key,
+          issueUrl,
+          attachmentResults: [],
+          commentStatus: 'missing',
+          errorMessage: `${oversized.filename} Jira’nın yükleme sınırını (${formatByteLimit(limitBytes)}) aşıyor.`,
+        });
+      }
+    }
+
+    const attachmentResults: RetestAttachmentResult[] = [];
+    if (attachments.length > 0) {
+      const uploadRes = await this.retryArtifacts(key, attachments, []);
+      for (const res of uploadRes.attachmentResults) {
+        const errorText = res.error === 'HTTP 404'
+          ? 'Ek yükleme Jira’nın yükleme sınırını aşıyor olabilir veya kabul edilmedi (HTTP 404).'
+          : res.error;
+        attachmentResults.push({
+          filename: res.filename,
+          status: res.ok ? 'confirmed' : 'missing',
+          ...(!res.ok && errorText ? { error: errorText.slice(0, 300) } : {}),
+        });
+      }
+      if (uploadRes.status !== 'created' || attachmentResults.some((item) => item.status !== 'confirmed')) {
+        const firstErr = attachmentResults.find((item) => item.error)?.error ?? uploadRes.errorMessage;
+        return RetestSubmitResultSchema.parse({
+          status: 'partial',
+          issueKey: key,
+          issueUrl,
+          attachmentResults,
+          commentStatus: 'missing',
+          errorMessage: (firstErr ?? 'Bazı ekran görüntüleri yüklenemedi; yorum eklenmedi.').slice(0, 500),
+        });
+      }
+    }
+
+    // Son maskeleme kapısı: doğrudan istemci çağrılarında da PII geçemez.
+    const safeComment = unixLines(redactText(comment).sanitized);
+    const marker = retestMarker(retestId);
+
+    const preCheck = await this.findRetestComment(key, marker);
+    if (preCheck.state === 'found') {
+      return RetestSubmitResultSchema.parse({
+        status: 'saved',
+        issueKey: key,
+        issueUrl,
+        attachmentResults,
+        commentStatus: 'confirmed',
+      });
+    }
+    if (preCheck.state === 'unreadable') {
+      return RetestSubmitResultSchema.parse({
+        status: 'partial',
+        issueKey: key,
+        issueUrl,
+        attachmentResults,
+        commentStatus: commentAttempted ? 'unconfirmed' : 'missing',
+        errorMessage: commentAttempted
+          ? 'Önceki yorumun Jira’da yazılıp yazılmadığı doğrulanamadı. Yinelemeyi önlemek için yeni yorum gönderilmedi.'
+          : (preCheck.errorMessage ?? 'Jira yorumları okunamadığı için yorum yazılmadı.'),
+      });
+    }
+
+    let postRes: Response | null = null;
+    try {
+      postRes = await this.fetchImpl(`${this.baseUrl}${this.apiBase}/issue/${encodeURIComponent(key)}/comment`, {
+        method: 'POST',
+        headers: this.jsonHeaders(),
+        body: JSON.stringify({ body: safeComment }),
+      });
+    } catch {
+      postRes = null;
+    }
+
+    if (postRes?.ok) {
+      return RetestSubmitResultSchema.parse({
+        status: 'saved',
+        issueKey: key,
+        issueUrl,
+        attachmentResults,
+        commentStatus: 'confirmed',
+      });
+    }
+
+    if (postRes && postRes.status >= 400 && postRes.status < 500 && postRes.status !== 429) {
+      const { errorMessage } = await this.readJiraError(postRes, 'Yorum eklenemedi');
+      return RetestSubmitResultSchema.parse({
+        status: 'partial',
+        issueKey: key,
+        issueUrl,
+        attachmentResults,
+        commentStatus: 'missing',
+        errorMessage: errorMessage.slice(0, 500),
+      });
+    }
+
+    const postCheck = await this.findRetestComment(key, marker);
+    if (postCheck.state === 'found') {
+      return RetestSubmitResultSchema.parse({
+        status: 'saved',
+        issueKey: key,
+        issueUrl,
+        attachmentResults,
+        commentStatus: 'confirmed',
+      });
+    }
+    if (postCheck.state === 'unreadable') {
+      return RetestSubmitResultSchema.parse({
+        status: 'partial',
+        issueKey: key,
+        issueUrl,
+        attachmentResults,
+        commentStatus: 'unconfirmed',
+        errorMessage: 'Yorum isteğinin yanıtı kayboldu; Jira’da yazılıp yazılmadığı doğrulanamadı.',
+      });
+    }
+    return RetestSubmitResultSchema.parse({
+      status: 'partial',
+      issueKey: key,
+      issueUrl,
+      attachmentResults,
+      commentStatus: 'missing',
+      errorMessage: 'Yorum Jira’ya yazılamadı. Yeniden dene.',
+    });
   }
 
   /** Tekrar denemeden önce mevcut dosya ve bağlantıları doğrula. */
