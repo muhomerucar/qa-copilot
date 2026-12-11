@@ -1,6 +1,6 @@
 # Yeniden test: ister analizi ve geliştirme planı
 
-**Tarih:** 11 Aralık 2026 · **Kaynak:** kullanıcı talebi · **Hedef sürüm:** v0.6.0 · **Durum:** Dalga 1 ve 2 tamamlandı, yayımlanmadı; gerçek kurumsal Jira'da henüz denenmedi. Dalga 3 bekliyor
+**Tarih:** 11 Aralık 2026 · **Kaynak:** kullanıcı talebi · **Hedef sürüm:** v0.6.0 · **Durum:** Dalga 1 ve 2 v0.6.0 ile yayımlandı; gerçek kurumsal Jira doğrulaması ve Dalga 3'ün sağlamlaştırma maddeleri bekliyor
 
 ## 1. İster analizi
 

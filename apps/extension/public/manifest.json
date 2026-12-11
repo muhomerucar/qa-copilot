@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "114",
   "name": "QA Exploratory Co-Pilot",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Keşifsel testte ekran görüntüsü, adım ve hataları yerelde maskeleyip paylaşılabilir bulgu kaydına çevirir.",
   "icons": {
     "16": "icons/icon-16.png",

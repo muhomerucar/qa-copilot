@@ -177,7 +177,7 @@ export function GuideModal({ mode, onClose }: GuideModalProps) {
               </p>
           </GuideSection>
 
-          <GuideSection id="guide-evidence-heading" title="Ağ, performans ve Xray kanıtı">
+          <GuideSection id="guide-evidence-heading" title="Ağ, performans ve Jira kanıtı">
               <p className="qc-m-0">
                 <strong className="qc-text-1">Ağ istekleri:</strong> Yakala adımında ilgili çağrıları ara, tek tek veya topluca seç.
                 {mode === 'extension' && (
@@ -202,6 +202,11 @@ export function GuideModal({ mode, onClose }: GuideModalProps) {
                   ? 'Xray koşumuna görüntü, bulgu paketi veya yalnız sonuç kaydet.'
                   : 'Xray koşumuna kayıt yalnız eklentide yapılır.'}
               </p>
+              {mode === 'extension' && (
+                <p className="qc-m-0">
+                  <strong className="qc-text-1">Yeniden test:</strong> Jira&apos;da test bekleyen hatayı seç, sonucu kanıtlarıyla kayda ekle.
+                </p>
+              )}
           </GuideSection>
 
           <GuideSection id="guide-privacy-heading" title="Gizlilik ve görsel düzenleme">

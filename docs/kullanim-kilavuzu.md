@@ -10,7 +10,7 @@ Bu rehber, **QA Exploratory Co-Pilot** aracını günlük manuel ve keşifsel te
 
 | Kullanım Senaryosu | Hangisini Açmalısın? | Nasıl Başlatılır? |
 | :--- | :--- | :--- |
-| **Web uygulaması testi — Hazır `.zip` (Node gerekmez)** | **Chrome / Edge Side Panel Eklentisi** | 1. [GitHub Releases](https://github.com/muhomerucar/qa-copilot/releases/latest) sayfasından `qa-copilot-extension-v0.5.1.zip` dosyasını indir ve kalıcı bir klasöre aç<br>2. Chrome/Edge'de `chrome://extensions` (Edge: `edge://extensions`) → **Geliştirici Modu**'nu aç<br>3. **Paketlenmemiş öğe yükle** → açılan `qa-copilot-extension` klasörünü seç<br>4. Araç çubuğundaki yapboz simgesinden **QA Co-Pilot**'u sabitleyip yan paneli aç *(Windows/macOS farkları ve güncelleme için: [Pilot Katılımcı Rehberi](pilot-rehberi.md))* |
+| **Web uygulaması testi — Hazır `.zip` (Node gerekmez)** | **Chrome / Edge Side Panel Eklentisi** | 1. [GitHub Releases](https://github.com/muhomerucar/qa-copilot/releases/latest) sayfasından `qa-copilot-extension-v0.6.0.zip` dosyasını indir ve kalıcı bir klasöre aç<br>2. Chrome/Edge'de `chrome://extensions` (Edge: `edge://extensions`) → **Geliştirici Modu**'nu aç<br>3. **Paketlenmemiş öğe yükle** → açılan `qa-copilot-extension` klasörünü seç<br>4. Araç çubuğundaki yapboz simgesinden **QA Co-Pilot**'u sabitleyip yan paneli aç *(Windows/macOS farkları ve güncelleme için: [Pilot Katılımcı Rehberi](pilot-rehberi.md))* |
 | **Web uygulaması testi — Kaynaktan derleme** | **Chrome / Edge Side Panel Eklentisi** | `pnpm build:ext` → `chrome://extensions` → **Paketlenmemiş öğe yükle** → `apps/extension/dist` klasörünü seç |
 | **Mobil / API testi veya kurulumsuz kullanım** (ekran görüntüsü, HAR, cURL, Logcat, iOS crash) | **Web paneli** | [Web panelini aç](https://muhomerucar.github.io/qa-copilot/). Yerel çalıştırmak için `pnpm dev:web` komutuyla başlatıp `http://localhost:4173` adresini aç. |
 
@@ -157,6 +157,20 @@ Jira kullanıyorsan:
    * Ekip ayar dosyasındaki proje profili yalnızca alanları otomatik doldurur ve öne çıkarır; hiçbir alanı zorunlu yapmaz.
    * PAT bağlı değilse doğrudan **Jira Wiki / Cloud Markdown kopyala** ile manuel yapıştırabilir; PAT bağlıysa **Jira kaydı oluştur** ile kaydı, ekleri ve ilişkili kayıt bağlarını otomatik açabilirsin.
    * Kısmi hata olursa yeni mükerrer kayıt açmadan yalnızca başarısız ek/bağlar tekrar denenir.
+
+### Hatayı Yeniden Test Etme
+
+Düzeltilip teste dönen bir hatanın sonucunu eklentiden Jira kaydına yazarsın. **Jira Data Center** bağlantısı gerekir; bağlantı eksikse sekme seni Jira ayarlarına götürür. Yeni Jira kaydı açılmaz ve kaydın durumu değişmez.
+
+1. Yan panelde **Yeniden test** sekmesini aç. İlk açılışta Jira projeni ve hataların test için beklediği durumu seç; seçim hatırlanır.
+2. Listeden hatayı seç. Listede yoksa **Anahtarla ekle** alanına anahtarını yaz (ör. `QA-412`).
+3. Test edeceğin sayfayı aç ve **Kaydı başlat**'a bas. Adımlarını yap, **Ekran görüntüsü ekle** ile kare al, bitince **Sonucu gir**'e bas. Kayıt istemiyorsan **Kayıt almadan sonucu gir** ile yalnız ekran görüntüsü ekleyebilirsin.
+4. **Düzelmiş** ya da **Düzelmemiş** seç, istersen not yaz. Yoruma ve `.zip` dosyasına girecek adımları, hataları ve ağ isteklerini işaretle; **İncele** ayrıntısını açar. **Düzelmiş** seçersen yakalanan hatalar işaretli gelmez.
+5. Görüntüdeki hassas alanları **Görseli düzenle** ile gizle. **Yorumu önizle** Jira'ya gidecek metni gösterir.
+6. **Jira'ya ekle**'ye bas. Önce ekler yüklenir, sonra yorum yazılır. Bir ek yüklenemezse yorum yazılmaz; **Yeniden dene** yalnız eksik olanı gönderir.
+
+* Yeniden test kaydı bulgu kaydından ayrı saklanır. Aynı anda tek kayıt sürer.
+* Paneli kapatırsan seçtiğin hata, kanıtlar, sonuç ve not geri gelir. **Başka hata seç** bunları silmeden önce sorar.
 
 ### Xray Test Koşumuna Kanıt Ekleme
 

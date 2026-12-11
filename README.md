@@ -34,7 +34,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-007c85" alt="Lisans: MIT"></a>
 </p>
 
-**Son sürüm: [v0.5.1](docs/surum-notlari/v0.5.1.md).** Kayıt sırasında her isteğin başlıklarını ve gövdesini, Network sekmesini açmadan eklentide görürsün.
+**Son sürüm: [v0.6.0](docs/surum-notlari/v0.6.0.md).** Teste dönen hatayı eklentiden yeniden test edip sonucu kanıtlarıyla Jira kaydına eklersin.
 
 Pilot öncesi aşamada. Her değişiklik otomatik testlerden, erişilebilirlik ve gizlilik kapılarından geçer; eklenti, testlerde Chromium'a yüklenip uçtan uca sınanır. Henüz canlı ortamda denenmeyenler gerçek bir Jira ve Xray sunucusu ile Google Gemini dışındaki bulut AI sağlayıcılarıdır; tam liste [Bilinen sınırlar](docs/gelistirici-rehberi.md#bilinen-sınırlar) bölümünde, eski sürümler [sürüm notlarında](docs/surum-notlari/).
 
@@ -128,6 +128,18 @@ Bulgu kaydını Jira Data Center veya Jira Cloud'a doğrudan gönderebilirsin. *
 * **Ağ geçidi gerekebilir.** Eklenti Jira'ya doğrudan bağlanır; tarayıcı web panelinin erişimini engellerse bir ağ geçidi kullanırsın. Kurulum için [kullanım kılavuzuna bak](docs/kullanim-kilavuzu.md#4-opsiyonel-jira-aktarımı-data-center--cloud).
 
 </details>
+
+### Teste dönen hatayı yeniden test et
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/yeniden-test-koyu.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/yeniden-test.png">
+    <img src="docs/assets/yeniden-test.png" alt="Eklentide Yeniden test sekmesi: Jira’dan seçilen hata ve alınan ekran görüntüsü; yanında yoruma girecek adımlar ve ağ istekleri, Düzelmiş sonucu, not ve Jira'ya ekle düğmesi" width="860">
+  </picture>
+</p>
+
+Jira Data Center kullanıyorsan eklentideki **Yeniden test** sekmesinde test bekleyen hatayı seç ve kaydı başlat. **Düzelmiş** ya da **Düzelmemiş** sonucun maskelenmiş yorum, ekran görüntüleri ve günlüklerle o kayda eklenir. Adımlar [kullanım kılavuzunda](docs/kullanim-kilavuzu.md#hatayı-yeniden-test-etme).
 
 ### Xray test koşumuna kanıt ekle
 

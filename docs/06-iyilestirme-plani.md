@@ -464,3 +464,11 @@ Kullanıcının yeni sürüm için verdiği maddeler. Sürüm notu: [docs/surum-
 - Kayıt sırasında her servisin istek ve yanıt başlıkları, sorgu parametreleri ve gövdeleri ayar gerektirmeden görünür (docs/14, `e3b28ab`). "Ağ ayrıntılarını kaydet" kutusu, köken kapsamı ve servis listesi kaldırıldı; gövde sınırı 32 → 128 KiB.
 - AI istemi: hatada gövdelerin ilk 2.000 karakteri gider, başarılı çağrının gövdesi gitmez (`PROMPT_VERSION` 1.5.0).
 - Bilinen sınır: tarayıcının eklediği başlıklar ve iframe çağrıları görünmez; `chrome.webRequest` izni gerekir.
+
+## v0.6.0 kapsamı (11 Aralık 2026)
+
+- **Yeniden test** sekmesi (docs/18, Dalga 1 ve 2): Jira Data Center'da test durumundaki hatayı seçme, canlı kayıt, kanıt seçimi; maskelenmiş yorum, ekran görüntüleri ve günlük `.zip`'i.
+- Yeniden test kaydı bulgu kaydından ayrı saklanır; panel kapanınca kaybolmaz.
+- Ağ geçidi: `retest-statuses`, `retest-issues`, `retest-issue`, `retest-submit` uçları.
+- Bütçe: Side Panel toplam JS sınırı 700 → 730 KB; yaklaşık yarım KB pay kaldı.
+- Açık: gerçek kurumsal Jira'da doğrulama (yetki adları, yükleme sınırı, küçük resimler) ve docs/18 Dalga 3.
