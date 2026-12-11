@@ -10,7 +10,8 @@ const requireJiraKit = createRequire(new URL('../../../packages/jira-kit/package
 const { unzipSync } = requireJiraKit('fflate') as { unzipSync(bytes: Uint8Array): Record<string, Uint8Array> };
 
 test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer', async ({}, testInfo) => {
-  test.setTimeout(60_000);
+  // İki tema ve üç genişlikteki taramalar CI'da yerele göre yaklaşık on kat yavaştır.
+  test.setTimeout(120_000);
   const temp = mkdtempSync(join(tmpdir(), 'qa-network-details-'));
   const extensionPath = join(temp, 'extension');
   const syntheticKey = ['test', 'network', 'private-value'].join('-');
@@ -259,14 +260,12 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
         const axe = await new AxeBuilder({ page: panel }).include('#live-network-list').withTags(['wcag2a', 'wcag2aa']).analyze();
         expect(axe.violations).toEqual([]);
         // Sekmeler her genişlikte tek satırda ve ayrıntı kutusunun içinde kalır
-        const strip = (await list.getByRole('tablist').boundingBox())!;
-        const drawer = (await list.locator('.qc-inspector-drawer').boundingBox())!;
-        expect(strip.height).toBeLessThan(44);
-        expect(strip.x + strip.width).toBeLessThanOrEqual(drawer.x + drawer.width);
-        for (const button of await list.getByRole('tab').all()) {
-          const box = (await button.boundingBox())!;
-          expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width);
-        }
+        expect(await list.evaluate((element) => {
+          const strip = element.querySelector('[role="tablist"]')!.getBoundingClientRect();
+          const drawer = element.querySelector('.qc-inspector-drawer')!.getBoundingClientRect();
+          const tabs = [...element.querySelectorAll('[role="tab"]')].map((tab) => tab.getBoundingClientRect());
+          return strip.height < 44 && strip.right <= drawer.right && tabs.length === 3 && tabs.every((tab) => tab.right <= strip.right);
+        })).toBe(true);
         await order.scrollIntoViewIfNeeded();
         await panel.screenshot({ path: testInfo.outputPath(`canli-ag-${width}-${theme}.png`) });
       }
