@@ -289,11 +289,20 @@ describe('AppShell — eklenti: canlı kayıt, sekme bağlamı ve yakalama sonra
 
   it('kayıt sürerken yapıştırma paket açmaz; canlı kayıt ekranda kalır ve nedeni söylenir', async () => {
     const { bridge } = makeExtensionBridge(live());
-    render(<AppShell bridge={bridge} />);
-    await screen.findByRole('button', { name: 'Kaydı durdur' });
     const ev = new Event('paste', { bubbles: true });
     Object.defineProperty(ev, 'clipboardData', { value: { files: [], getData: () => "curl 'https://api.shop.test/v1/x' -X POST" } });
-    window.dispatchEvent(ev);
+    // Kayıt ekranı görünür görünmez yapıştırılır: engel, ekranla aynı anda devrede olmalı
+    const pasted = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!screen.queryByRole('button', { name: 'Kaydı durdur' })) return;
+        observer.disconnect();
+        window.dispatchEvent(ev);
+        resolve();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+    render(<AppShell bridge={bridge} />);
+    await pasted;
     expect(await screen.findByText('Kayıt sürüyor; dosyayı bulguyu incelerken ekle')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Kaydı durdur' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Bulgu kaydı adımları' })).toBeNull();

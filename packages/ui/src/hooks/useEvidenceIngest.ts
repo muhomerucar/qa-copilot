@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { MAX_BUNDLE_SCREENSHOTS, effectiveTrackedEndpoints, resolveCaptureSettings, type EvidenceBundle, type TeamConfig } from '@qa-copilot/core';
 import { stripImageMetadataFromDataUrl } from '@qa-copilot/jira-kit';
 import type { EvidenceSelection, FlowStep } from '../flow-types.js';
@@ -204,8 +204,9 @@ export function useEvidenceIngest({
     setStep(1);
   }
 
-  // Global ⌘V / Ctrl+V ile ekran görüntüsü veya metin yapıştırma (yalnızca ana akışta)
-  useEffect(() => {
+  // Global ⌘V / Ctrl+V ile ekran görüntüsü veya metin yapıştırma (yalnızca ana akışta).
+  // Layout efekti: engel (ör. süren kayıt) ekrana geldiği anda devrededir; bayat dinleyici paket açamaz.
+  useLayoutEffect(() => {
     function onPaste(e: ClipboardEvent) {
       if (pasteBlocked) return;
       const target = e.target as HTMLElement | null;
