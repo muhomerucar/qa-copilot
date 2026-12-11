@@ -10,6 +10,7 @@ import {
 } from '@qa-copilot/jira-kit';
 import { SessionReportSchema, type SessionReport } from '@qa-copilot/prompts';
 import {
+  countMaskedValues,
   redactHeaders,
   redactObject,
   redactText,
@@ -216,7 +217,7 @@ export function redactBugDraftTextFields(
  *    ayıklanır, yinelenenler tekilleştirilir). `allowedIds` verilirse (uzak model çıktısı) yalnızca
  *    modele GERÇEKTEN gönderilen kimlikler kalır: bütçede elenen kayda verilen referans, model o kaydı
  *    görmediği için kabul edilmez.
- * 2. `redactionsApplied` değerini yerel `redactionReport.totalRedactions` ile, `environmentSummary`
+ * 2. `redactionsApplied` değerini yerel `countMaskedValues(redactionReport)` ile, `environmentSummary`
  *    değerini maskelenmiş paketteki yakalanan ortamla zorunlu olarak ezer.
  * 3. Tüm metin alanlarında (`technicalEvidenceJson` dahil) PII maskelemesi uygular.
  * 4. Sonucu `BugDraftSchema.parse` ile doğrular.
@@ -255,7 +256,7 @@ export function sanitizeBugDraftOutput(
     ...modelDraft,
     ...(perfLines.length ? { performanceLines: perfLines } : {}),
     evidenceRefs: groundedRefs.slice(0, 100),
-    redactionsApplied: redactionReport.totalRedactions,
+    redactionsApplied: countMaskedValues(redactionReport),
     // Yakalanan ortam olgudur: modelin kısalttığı/uydurduğu satır yerine maskelenmiş paketten
     environmentSummary: formatEnvironmentSummary(sanitizedBundle),
     ...(draft.networkRequests || sanitizedBundle.networkRequests?.length ? {

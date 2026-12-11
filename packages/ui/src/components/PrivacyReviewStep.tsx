@@ -1,33 +1,13 @@
 import { useMemo, useRef } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import type { EvidenceFile } from '@qa-copilot/core';
-import type { RedactionFinding, RedactionReport } from '@qa-copilot/redaction';
+import { groupRedactionFindings, PREVIOUSLY_MASKED_RULE, type RedactionReport } from '@qa-copilot/redaction';
 import { describeRedactionLocation, type RedactionLocationContext } from '../redaction-location.js';
 import { formatRedactionCategory } from './EvidenceInspectors.js';
 import { HelpTip } from './HelpTip.js';
 import { ScreenshotEditButton } from './ScreenshotEditButton.js';
 import { StateView } from './StateView.js';
 import { BumpValue } from './BumpValue.js';
-
-interface FindingGroup {
-  finding: RedactionFinding;
-  count: number;
-  /** Verinin geçtiği farklı yerler. */
-  places: string[];
-}
-
-/** Aynı etikete çevrilen aynı veri tek satırdır; 100 istekte geçen TCKN 100 satır olmaz. */
-export function groupRedactionFindings(findings: readonly RedactionFinding[]): FindingGroup[] {
-  const groups = new Map<string, FindingGroup>();
-  for (const finding of findings) {
-    const key = [finding.category, finding.ruleName, finding.placeholder].join('|');
-    const group = groups.get(key) ?? { finding, count: 0, places: [] };
-    group.count += 1;
-    if (!group.places.includes(finding.location)) group.places.push(finding.location);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
-}
 
 export interface PrivacyReviewStepProps {
   /** Yerel maskeleme raporu (kategori sayıları ve tek tek bulgular). */
@@ -81,7 +61,6 @@ export function PrivacyReviewStep({
           {totalRedactions > 0 ? (
             <>
               <BumpValue value={totalRedactions} className="qc-num" /> hassas veri yerelde güvenli etiketlere çevrildi.
-              {groups.length < report.findings.length && ' Aynı veri tek satırda gösterilir.'}
             </>
           ) : (
             'Metin ve loglarda hassas veri tespit edilmedi.'
@@ -207,7 +186,7 @@ export function PrivacyReviewStep({
                   <div className="qc-list-row" key={f.id}>
                     <div className="qc-row-main">
                       <div className="qc-row-title">
-                        {f.ruleName}
+                        {f.ruleName === PREVIOUSLY_MASKED_RULE ? formatRedactionCategory(f.category) : f.ruleName}
                         {count > 1 && <span className="qc-pill qc-tabular" aria-label={`${count} kez`}>×{count}</span>}
                       </div>
                       <div
@@ -220,9 +199,11 @@ export function PrivacyReviewStep({
                         }}
                       >
                         <span className="qc-pill is-safe qc-mono">{f.placeholder}</span>
-                        <span className="qc-row-meta qc-mt-0">
-                          Önizleme: <span className="qc-mono">{f.previewMasked}</span>
-                        </span>
+                        {f.previewMasked !== f.placeholder && (
+                          <span className="qc-row-meta qc-mt-0">
+                            Önizleme: <span className="qc-mono">{f.previewMasked}</span>
+                          </span>
+                        )}
                       </div>
                       <div className="qc-row-meta" style={{ marginTop: 4 }}>
                         {describeRedactionLocation(f.location, maskedBundle)}

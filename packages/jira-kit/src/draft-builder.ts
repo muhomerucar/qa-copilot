@@ -13,7 +13,7 @@ import {
   type PerformanceSummaryLine,
   type UserStep,
 } from '@qa-copilot/core';
-import type { RedactionReport } from '@qa-copilot/redaction';
+import { countMaskedValues, type RedactionReport } from '@qa-copilot/redaction';
 import {
   BugDraftSchema,
   type BugDraft,
@@ -272,7 +272,7 @@ export function buildDraftFromBundle(
     actualResult: clip(actualResult, 2000),
     missingInformation: missingInformation.slice(0, 30).map((m) => clip(m, 500)),
     evidenceRefs: evidenceRefs.slice(0, 100).map((ref) => clip(ref, 120)),
-    redactionsApplied: report.totalRedactions,
+    redactionsApplied: countMaskedValues(report),
     ...(sanitizedBundle.networkRequests?.length ? { networkRequests: sanitizedBundle.networkRequests } : {}),
     ...(perfLines.length ? { performanceLines: perfLines } : {}),
   };

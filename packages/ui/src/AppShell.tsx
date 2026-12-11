@@ -14,7 +14,15 @@ import {
   type FindingReview,
   type TeamConfig,
 } from '@qa-copilot/core';
-import { redactEvidenceBundle, redactFindingReproduction, redactText, type RedactionOptions } from '@qa-copilot/redaction';
+import {
+  countMaskedValues,
+  groupRedactionFindings,
+  PREVIOUSLY_MASKED_RULE,
+  redactEvidenceBundle,
+  redactFindingReproduction,
+  redactText,
+  type RedactionOptions,
+} from '@qa-copilot/redaction';
 import {
   buildDraftFromBundle,
   createEvidenceZip,
@@ -618,11 +626,15 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       ...redactionOptions,
       reportPreviouslyMasked: true,
     });
+    // Kanıttaki etiketi taşıyan adım satırı aynı veridir, ikinci kez sayılmaz
+    const known = new Set(redactionResult?.report.findings.map(({ placeholder }) => placeholder));
+    const addedInEdits = groupRedactionFindings(reproductionReport.findings)
+      .filter(({ finding }) => finding.ruleName !== PREVIOUSLY_MASKED_RULE || !known.has(finding.placeholder));
     return {
       ...base,
       preconditions: reproduction.preconditions ?? base.preconditions,
       stepsToReproduce: reproduction.stepsToReproduce ?? base.stepsToReproduce,
-      redactionsApplied: base.redactionsApplied + reproductionReport.totalRedactions,
+      redactionsApplied: base.redactionsApplied + addedInEdits.length,
       ...(requests?.length || base.networkRequests ? { networkRequests: requests?.length ? requests : undefined } : {}),
       ...(title !== null ? { title } : {}),
       ...(customCategory !== null ? { findingCategory: customCategory } : {}),
@@ -998,7 +1010,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     ...(bundle ? [selected.files] : []),
   ];
   const selectedCount = categories.filter(Boolean).length;
-  const totalRedactions = redactionResult?.report.totalRedactions ?? 0;
+  const totalRedactions = redactionResult ? countMaskedValues(redactionResult.report) : 0;
   const pasteShortcut = isMacPlatform() ? '⌘V' : 'Ctrl+V';
 
   function handleNewRecord() {

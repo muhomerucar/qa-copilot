@@ -1,7 +1,7 @@
 import type { EvidenceBundle } from '@qa-copilot/core';
 import { formatEnvironmentSummary, type BugDraft, type DraftTone } from '@qa-copilot/jira-kit';
 import { buildBugDraftPrompt } from '@qa-copilot/prompts';
-import { redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
+import { countMaskedValues, redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
 import { finalizePromptForModel } from './final-prompt.js';
 import { parseJsonBugDraft, redactBugDraftTextFields } from './json-guard.js';
 
@@ -58,7 +58,7 @@ export function buildCopyableByoChatPrompt(
 
   return {
     fullPrompt,
-    redactionsCount: report.totalRedactions,
+    redactionsCount: countMaskedValues(report),
     sentEvidenceIds,
     environmentSummary: formatEnvironmentSummary(sanitized),
   };

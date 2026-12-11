@@ -14,6 +14,7 @@ import { supportsExecutionEvidence, type HostBridge, type JiraConnectionSettings
 import { DisclosureSection } from './DisclosureSection.js';
 import { EvidenceCard } from './EvidenceCard.js';
 import { jiraTransferKey, type JiraTransferStore } from './jira-transfers.js';
+import { countMaskedValues } from '@qa-copilot/redaction';
 import { ScreenshotEditorModal } from './ScreenshotEditorModal.js';
 import { StateView } from './StateView.js';
 
@@ -439,7 +440,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
         <fieldset className="qc-fieldset" disabled={busy !== null} aria-describedby={`${fieldsId}-redactions`}>
           <legend className="qc-label qc-fw-600">Bulgu paketinden</legend>
           <p className="qc-row-meta qc-m-0" id={`${fieldsId}-redactions`}>
-            {formatNumber.format(findingPackage.report.totalRedactions)} hassas veri maskelendi
+            {formatNumber.format(countMaskedValues(findingPackage.report))} hassas veri maskelendi
           </p>
           <label className="qc-request-option">
             <input

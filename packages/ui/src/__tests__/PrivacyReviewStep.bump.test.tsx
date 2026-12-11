@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { redactEvidenceBundle } from '@qa-copilot/redaction';
+import { countMaskedValues, redactEvidenceBundle } from '@qa-copilot/redaction';
 import type { EvidenceFile } from '@qa-copilot/core';
 import userEvent from '@testing-library/user-event';
 import { PrivacyReviewStep, type PrivacyReviewStepProps } from '../components/PrivacyReviewStep.js';
@@ -17,7 +17,7 @@ function props(blurred: number): PrivacyReviewStepProps {
   return {
     report,
     maskedBundle: sanitized,
-    totalRedactions: report.totalRedactions,
+    totalRedactions: countMaskedValues(report),
     screenshotFiles: shots.map((f) => ({ ...f, blurredAreasCount: blurred })),
     screenshotSelected: true,
     totalBlurredAreas: blurred,
@@ -52,7 +52,7 @@ describe('Kontrol Et: gizlenen alan sayısı değişince yerine oturur', () => {
     const p = props(0);
     render(<PrivacyReviewStep {...p} />);
     const summary = screen.getByText((_, el) =>
-      el?.tagName === 'SPAN' && Boolean(el.textContent?.startsWith(`${p.totalRedactions} hassas veri yerelde güvenli etiketlere çevrildi.`)),
+      el?.tagName === 'SPAN' && el.textContent === `${p.totalRedactions} hassas veri yerelde güvenli etiketlere çevrildi.`,
     );
     expect(summary.querySelector('b')).toHaveTextContent(String(p.totalRedactions));
     expect(summary.querySelector('.qc-bump')).toBeNull();
@@ -70,14 +70,26 @@ describe('Kontrol Et: yinelenen bulgu ve görsel önizlemesi', () => {
     bundle.consoleErrors.push({ id: 'c-mail', timestamp: '2026-12-10T10:00:00.000Z', level: 'error', message: 'ali@test.internal' });
     const { sanitized, report } = redactEvidenceBundle(bundle, {});
     expect(report.findings.filter((f) => f.category === 'TCKN')).toHaveLength(100);
-    const { container } = render(<PrivacyReviewStep {...props(0)} report={report} maskedBundle={sanitized} totalRedactions={report.totalRedactions} />);
+    const { container } = render(<PrivacyReviewStep {...props(0)} report={report} maskedBundle={sanitized} totalRedactions={countMaskedValues(report)} />);
     const rows = [...container.querySelectorAll<HTMLElement>('.qc-list-row')].filter((row) => row.textContent?.includes('[REDACTED:TCKN_1]'));
     expect(rows).toHaveLength(1);
     expect(within(rows[0]!).getByLabelText('100 kez')).toHaveTextContent('×100');
     expect(screen.getByRole('button', { name: 'TCKN (1)' })).toBeVisible();
-    expect(screen.getByText(/Aynı veri tek satırda gösterilir\./)).toBeVisible();
     await userEvent.click(within(rows[0]!).getByText('99 yerde daha'));
     expect(within(rows[0]!).getAllByRole('listitem')).toHaveLength(99);
+  });
+
+  it('kayıtta maskelenip gelen veri türüyle adlanır; etiket ikinci kez önizleme diye yazılmaz', () => {
+    const bundle = createSampleEvidenceBundle('data:image/png;base64,AAAA');
+    bundle.networkErrors = [];
+    bundle.steps = [];
+    bundle.consoleErrors = [{ id: 'c', timestamp: '2026-12-10T10:00:00.000Z', level: 'error', message: 'TCKN [REDACTED:TCKN_1] bulunamadı' }];
+    const { sanitized, report } = redactEvidenceBundle(bundle, { reportPreviouslyMasked: true });
+    const { container } = render(<PrivacyReviewStep {...props(0)} report={report} maskedBundle={sanitized} totalRedactions={countMaskedValues(report)} />);
+    const row = [...container.querySelectorAll<HTMLElement>('.qc-list-row')].find((el) => el.textContent?.includes('[REDACTED:TCKN_1]'))!;
+    expect(within(row).getByText('TCKN')).toBeVisible();
+    expect(row).not.toHaveTextContent('Daha önce maskelenmiş');
+    expect(row).not.toHaveTextContent('Önizleme');
   });
 
   it('negatif: iki farklı e-posta ayrı satırda kalır', () => {
@@ -88,7 +100,7 @@ describe('Kontrol Et: yinelenen bulgu ve görsel önizlemesi', () => {
       id: `c${i}`, timestamp: '2026-12-10T10:00:00.000Z', level: 'error' as const, message,
     }));
     const { sanitized, report } = redactEvidenceBundle(bundle, {});
-    render(<PrivacyReviewStep {...props(0)} report={report} maskedBundle={sanitized} totalRedactions={report.totalRedactions} />);
+    render(<PrivacyReviewStep {...props(0)} report={report} maskedBundle={sanitized} totalRedactions={countMaskedValues(report)} />);
     expect(screen.getByText('[REDACTED:EMAIL_1]', { selector: '.qc-pill' })).toBeVisible();
     expect(screen.getByText('[REDACTED:EMAIL_2]', { selector: '.qc-pill' })).toBeVisible();
   });

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { EvidenceBundle } from '@qa-copilot/core';
-import { redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
+import { countMaskedValues, redactEvidenceBundle, type RedactionOptions } from '@qa-copilot/redaction';
 import { formatEnvironmentSummary, type BugDraft, type DraftTone } from '@qa-copilot/jira-kit';
 import { buildCopyableByoChatPrompt, parseByoChatResponse, type ByoChatGrounding } from '@qa-copilot/llm-adapters';
 import type { HostBridge } from '../host-bridge.js';
@@ -87,7 +87,7 @@ export function useByoChat({
     const { sanitized, report } = redactEvidenceBundle(filteredBundle, redactionOptions);
     return {
       sentEvidenceIds: [],
-      redactionsCount: report.totalRedactions,
+      redactionsCount: countMaskedValues(report),
       environmentSummary: formatEnvironmentSummary(sanitized),
     };
   }

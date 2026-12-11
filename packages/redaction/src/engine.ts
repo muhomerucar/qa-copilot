@@ -13,6 +13,7 @@ import {
 } from '@qa-copilot/core';
 import { isValidLuhn, isValidTckn, isValidTrIban } from './checksums.js';
 import { REDACTION_CATEGORIES } from './categories.js';
+import { PREVIOUSLY_MASKED_RULE } from './report.js';
 import type {
   RedactionCategory,
   RedactionFinding,
@@ -311,7 +312,7 @@ class PlaceholderVault {
           category,
           placeholder,
           location,
-          ruleName: 'Daha önce maskelenmiş değer',
+          ruleName: PREVIOUSLY_MASKED_RULE,
           previewMasked: placeholder,
         });
       }

@@ -1,6 +1,6 @@
 import { performanceThresholdsOf, summarizePerformance, type EvidenceBundle } from '@qa-copilot/core';
 import { stripImageMetadataFromDataUrl, type DraftTone } from '@qa-copilot/jira-kit';
-import type { RedactionReport } from '@qa-copilot/redaction';
+import { countMaskedValues, type RedactionReport } from '@qa-copilot/redaction';
 import {
   DEFAULT_MAX_IMAGE_BYTES,
   estimateDataUrlBytes,
@@ -149,7 +149,7 @@ export function buildBugDraftPrompt(
     environment: sanitizedBundle.environment,
     userNote: sanitizedBundle.userNote,
     noiseFilteredCount: sanitizedBundle.noiseFilteredCount,
-    redactionsApplied: report.totalRedactions,
+    redactionsApplied: countMaskedValues(report),
     steps: sanitizedBundle.steps.map((s) => ({
       id: s.id,
       timestamp: s.timestamp,

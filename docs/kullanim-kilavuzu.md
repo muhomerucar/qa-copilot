@@ -100,7 +100,7 @@ Klavyeyle **Tab** ile görsel alanına git ve **Enter** ile seçime başla. Ok t
 ### Adım 2 — Yerel Gizliliği Kontrol Et
 
 1. Alt çubuktan **Kontrol Et** düğmesine tıkla.
-2. Tüm maskelenen veriler (`[REDACTED:HEADER_SECRET_1]`, `[REDACTED:EMAIL_1]`, `[REDACTED:TCKN_1]` vb.) listelenir; ham hassas değerler ekrana yazılmaz. Her satırın altında verinin nerede bulunduğu yazar (ör. *Ağ hatası POST /api/checkout, istek başlığı (Authorization)* ya da *Test notu*). Aynı veri birçok yerde geçiyorsa tek satırda `×N` ile gösterilir; **yerde daha** bağlantısı diğer yerleri açar.
+2. Tüm maskelenen veriler (`[REDACTED:HEADER_SECRET_1]`, `[REDACTED:EMAIL_1]`, `[REDACTED:TCKN_1]` vb.) listelenir; ham hassas değerler ekrana yazılmaz. Her satırın altında verinin nerede bulunduğu yazar (ör. *Ağ hatası POST /api/checkout, istek başlığı (Authorization)* ya da *Test notu*). Aynı veri birçok yerde geçiyorsa tek satırda `×N` ile gösterilir ve bir kez sayılır; **yerde daha** bağlantısı diğer yerleri açar.
 3. Üstteki **kategori filtre çipleri** (ör. *E-posta*, *İstek başlığı*) ile yalnızca belirli bir türe odaklanabilirsin.
 4. Ekran görüntün varsa hemen üstte küçük önizlemesi ve kaç alanın gizlendiği görünür. Görseli düzenlemek için **Görseli düzenle** düğmesine tıkla.
 

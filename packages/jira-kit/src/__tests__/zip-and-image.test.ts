@@ -146,6 +146,13 @@ describe('createEvidenceZip — son kapı ve güvenli dosya adları', () => {
     expect(audit.finalGateRedactions).toBeGreaterThan(0);
   });
 
+  it('rapor aynı veriyi bir kez sayar', () => {
+    const { draft } = zipOf(bundle({
+      consoleErrors: ['c1', 'c2', 'c3'].map((id) => ({ id, timestamp: '1', level: 'error' as const, message: 'TCKN 10000000146' })),
+    }));
+    expect(draft.redactionsApplied).toBe(1);
+  });
+
   it('görselin vurgusuz ara hâli arşive girmez', () => {
     const { zip } = zipOf(bundle({
       files: [{
