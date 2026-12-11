@@ -9,23 +9,25 @@ import {
   parseCreateMetaLegacy8,
 } from './createmeta-parser.js';
 import {
-  JiraFieldSearchOptionsSchema,
   JiraIssueKeySchema,
-  JiraIssueTypeSummarySchema,
-  JiraProjectSummarySchema,
   JiraSubmissionResultSchema,
   JiraUserIdentitySchema,
-  type JiraFieldSearchOption,
   type JiraUserIdentity,
-  type JiraTeamProvider,
   type JiraAttachmentInput,
-  type JiraIssueTypeSummary,
-  type JiraProjectSummary,
-  type JiraCreateMetaSnapshot,
   type JiraIssueLinkInput,
   type JiraSubmissionPayload,
   type JiraSubmissionResult,
 } from './schemas.js';
+import {
+  JiraFieldSearchOptionsSchema,
+  JiraIssueTypeSummarySchema,
+  JiraProjectSummarySchema,
+  type JiraFieldSearchOption,
+  type JiraTeamProvider,
+  type JiraIssueTypeSummary,
+  type JiraProjectSummary,
+  type JiraCreateMetaSnapshot,
+} from './jira-read-schemas.js';
 import { foldProjectSearchText, projectMatchesFoldedQuery } from './project-search.js';
 
 import { normalizeJiraBaseUrl, resolveJiraRestUrl } from './jira-url.js';

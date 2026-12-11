@@ -9,7 +9,8 @@ export const PerformanceRatingSchema = z.enum(['good', 'needs-improvement', 'poo
 export type PerformanceRating = z.infer<typeof PerformanceRatingSchema>;
 
 const MAX_MS = 600_000;
-const ms = z.number().finite().nonnegative().max(MAX_MS);
+/** Üst sınırlı süre (ms). */
+export const DurationMsSchema = z.number().finite().nonnegative().max(MAX_MS);
 
 const RangeSchema = z
   .object({ good: z.number().finite().nonnegative(), poor: z.number().finite().nonnegative() })
@@ -67,13 +68,13 @@ export const PageVitalsSchema = z
     id: z.string().min(1).max(64),
     url: z.string().min(1).max(2048),
     capturedAt: z.string().max(64).datetime({ offset: true }),
-    ttfbMs: ms.optional(),
-    domContentLoadedMs: ms.optional(),
-    loadMs: ms.optional(),
-    lcpMs: ms.optional(),
+    ttfbMs: DurationMsSchema.optional(),
+    domContentLoadedMs: DurationMsSchema.optional(),
+    loadMs: DurationMsSchema.optional(),
+    lcpMs: DurationMsSchema.optional(),
     lcpElement: z.string().min(1).max(120).optional(),
     cls: z.number().finite().nonnegative().max(100).optional(),
-    inpMs: ms.optional(),
+    inpMs: DurationMsSchema.optional(),
     inpTarget: z.string().min(1).max(120).optional(),
   })
   .strict();
@@ -85,7 +86,7 @@ export const SlowRequestSchema = z
     method: z.string().min(1).max(32),
     url: z.string().min(1).max(2048),
     status: z.number().int().min(0).max(599).optional(),
-    durationMs: ms,
+    durationMs: DurationMsSchema,
     timestamp: z.string().min(1).max(64),
   })
   .strict();
@@ -94,7 +95,7 @@ export type SlowRequest = z.infer<typeof SlowRequestSchema>;
 export const StepWaitSchema = z
   .object({
     stepId: z.string().min(1).max(120),
-    waitMs: ms,
+    waitMs: DurationMsSchema,
     requestCount: z.number().int().positive().max(1000),
     slowestRequestId: z.string().min(1).max(120).optional(),
   })
@@ -314,46 +315,6 @@ export function countPoorPerformance(perf: PerformanceEvidence, thresholds: Reso
 
 export function hasPerformanceEvidence(perf: PerformanceEvidence | undefined): perf is PerformanceEvidence {
   return Boolean(perf && (perf.pages.length || perf.slowRequests.length || perf.stepWaits.length));
-}
-
-// ── Sayfadan gelen ham rapor (eklenti: perf-observer → content → arka plan) ──
-
-export const MAX_PAGE_VITALS_ENTRIES = 300;
-
-/** Sayfa betiği ham kaymaları ve etkileşimleri yollar; CLS ve INP arka planda bu saf fonksiyonlarla hesaplanır. */
-export const PageVitalsReportSchema = z
-  .object({
-    pageId: z.string().regex(/^page-[a-z0-9-]{1,40}$/),
-    url: z.string().min(1).max(2048),
-    ttfbMs: ms.optional(),
-    domContentLoadedMs: ms.optional(),
-    loadMs: ms.optional(),
-    lcpMs: ms.optional(),
-    lcpElement: z.string().min(1).max(120).optional(),
-    shifts: z
-      .array(z.object({ startTime: ms, value: z.number().finite().nonnegative().max(100), hadRecentInput: z.literal(true).optional() }).strict())
-      .max(MAX_PAGE_VITALS_ENTRIES),
-    interactions: z
-      .array(z.object({ interactionId: z.number().int().positive(), duration: ms }).strict())
-      .max(MAX_PAGE_VITALS_ENTRIES),
-  })
-  .strict();
-export type PageVitalsReport = z.infer<typeof PageVitalsReportSchema>;
-
-export function pageVitalsFromReport(report: PageVitalsReport, capturedAt: string): PageVitals {
-  const inp = computeInp(report.interactions);
-  return {
-    id: report.pageId,
-    url: report.url,
-    capturedAt,
-    ...(report.ttfbMs !== undefined ? { ttfbMs: report.ttfbMs } : {}),
-    ...(report.domContentLoadedMs !== undefined ? { domContentLoadedMs: report.domContentLoadedMs } : {}),
-    ...(report.loadMs !== undefined ? { loadMs: report.loadMs } : {}),
-    ...(report.lcpMs !== undefined ? { lcpMs: report.lcpMs } : {}),
-    ...(report.lcpElement !== undefined ? { lcpElement: report.lcpElement } : {}),
-    cls: Math.round(computeCls(report.shifts) * 1000) / 1000,
-    ...(inp !== undefined ? { inpMs: inp } : {}),
-  };
 }
 
 /** Aynı belge yeniden raporlarsa yerinde güncellenir; sınır aşılınca en eski belge düşer. */

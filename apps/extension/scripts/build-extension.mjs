@@ -45,6 +45,8 @@ const sidePanelBuild = await build({
     target,
     outDir,
     emptyOutDir: true,
+    // Dosyalar yerelden yüklenir: ön yükleme ve eski tarayıcı desteği yalnızca bayt ekliyordu (≈ 0,9 KB)
+    modulePreload: false,
     rollupOptions: {
       input: {
         sidepanel: path.resolve(rootDir, 'sidepanel.html'),

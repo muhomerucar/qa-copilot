@@ -1,4 +1,5 @@
 export * from './schemas.js';
+export * from './jira-read-schemas.js';
 export * from './draft-builder.js';
 export * from './formatters.js';
 export * from './image-metadata.js';

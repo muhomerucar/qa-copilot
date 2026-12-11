@@ -1,5 +1,5 @@
 /** Panelin de kullandığı saf yardımcılar: `jira-client.ts` (istek kodu ve şemaları) panel paketine girmesin. */
-import type { JiraIssueTypeSummary } from './schemas.js';
+import type { JiraIssueTypeSummary } from './jira-read-schemas.js';
 
 /** Kayıt tipi tercih sırası: istenen ad, sonra yaygın hata tipleri (TR/EN), sonra ilk alt görev olmayan tip. */
 export const DEFAULT_ISSUE_TYPE_NAMES = ['bug', 'hata', 'defect', 'kusur'];

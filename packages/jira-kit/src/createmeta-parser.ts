@@ -1,6 +1,6 @@
 import type { JiraFieldDefinition, JiraFieldOption, JiraFieldType } from '@qa-copilot/core';
 import { z } from 'zod';
-import { JiraCreateMetaSnapshotSchema, type JiraCreateMetaSnapshot } from './schemas.js';
+import { JiraCreateMetaSnapshotSchema, type JiraCreateMetaSnapshot } from './jira-read-schemas.js';
 
 /** İstenen Jira kayıt tipi (issuetype) projede bulunamadığında fırlatılır (sessiz fallback yok). */
 export class JiraIssueTypeNotFoundError extends Error {

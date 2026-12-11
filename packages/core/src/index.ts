@@ -1,6 +1,7 @@
 export * from './jira-schemas.js';
 export * from './schemas.js';
 export * from './performance.js';
+export * from './page-vitals-report.js';
 export * from './noise-filter.js';
 export * from './network-request.js';
 export * from './parsers.js';

@@ -15,10 +15,10 @@ import {
   JiraSubmissionPayloadSchema,
   type FindingReport,
   type JiraAttachmentInput,
-  type JiraCreateMetaSnapshot,
   type JiraIssueLinkInput,
   type JiraSubmissionPayload,
 } from './schemas.js';
+import type { JiraCreateMetaSnapshot } from './jira-read-schemas.js';
 
 export interface ResolvedJiraField extends JiraFieldDefinition {
   source: 'createmeta' | 'config' | 'merged';
