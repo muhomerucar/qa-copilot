@@ -1648,6 +1648,11 @@ select:focus-visible,
   gap: 10px;
 }
 
+/* Dar panelde metin ezilmez, düğme alt satıra iner */
+.qc-handoff-row > .qc-thumb-info {
+  flex-basis: 160px;
+}
+
 /* ============================================================================
    ORTAK DURUM (StateView: boş / hata / yükleniyor + skeleton) & ? İPUCU (HelpTip)
    ============================================================================ */
