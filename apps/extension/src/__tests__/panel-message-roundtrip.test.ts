@@ -75,6 +75,17 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
       () => jira.listExecutionTests!({ ...conn, target: 'data-center' }, 'QA-12'),
       () => jira.listExecutionStatuses!({ ...conn, target: 'data-center' }),
       () => jira.getExecutionRunStatus!({ ...conn, target: 'data-center' }, { executionId: 'QA-12', scenarioId: 'QA-13' }),
+      () => jira.listRetestStatuses!({ ...conn, target: 'data-center' }, 'QA', 'Bug'),
+      () => jira.listRetestIssues!({ ...conn, target: 'data-center' }, { projectKey: 'QA', statusId: '10100', onlyMine: true }),
+      () => jira.getRetestIssue!({ ...conn, target: 'data-center' }, 'QA-12'),
+      () => jira.submitRetest!({ ...conn, target: 'data-center' }, {
+        retestId: 'a1b2c3',
+        issueKey: 'QA-12',
+        expectedStatusId: '10100',
+        outcome: 'fixed',
+        comment: '*Yeniden test: Düzelmiş*\n\n_Test kimliği: yeniden-test-a1b2c3_',
+        screenshots: [{ filename: 'yeniden-test-a1b2c3-1.png', data: PNG.split(',')[1]! }],
+      }),
       () => jira.saveExecutionEvidence!({ ...conn, target: 'data-center' }, {
         executionId: 'QA-12', scenarioId: 'QA-13', outcome: { status: 'Blocked/QA' },
         screenshots: [{ filename: 'qa-evidence-12345678-1234-1234-1234-123456789012.png', capturedOn: '2026-12-08', data: PNG.split(',')[1]! }],
@@ -181,5 +192,43 @@ describe('Panel köprüsü → mesaj sınırı: köprünün ürettiği her mesaj
       expect(validateIncomingMessage({ ...message, pat: 'ek-alan' }, PANEL, RUNTIME).ok).toBe(false);
       expect(validateIncomingMessage(message, { ...PANEL, url: 'https://shop.example.test' }, RUNTIME).ok).toBe(false);
     }
+  });
+
+  it('yeniden test okumaları izin penceresi açmaz ve geçersiz/Cloud mesajları reddedilir', async () => {
+    const requestPermission = vi.fn(async () => true);
+    vi.stubGlobal('chrome', {
+      runtime: {
+        id: RUNTIME,
+        lastError: undefined,
+        getManifest: () => ({ version: '0.0.0-test' }),
+        sendMessage: (_msg: unknown, cb: (res: unknown) => void) => cb({ ok: false, error: 'test' }),
+      },
+      permissions: { contains: async () => false, request: requestPermission },
+      tabs: { query: async () => [] },
+      storage: { local: { set: async () => undefined, get: async () => ({}) } },
+    });
+    const bridge = createExtensionHostBridge();
+    const dc = { target: 'data-center' as const, baseUrl: 'https://jira.example.test' };
+    await expect(bridge.jira!.listProjects!(dc, { requestPermission: false })).rejects.toThrow('Jira bağlantısı gerekir');
+    await expect(bridge.jira!.listRetestStatuses!(dc, 'QA')).rejects.toThrow('Jira bağlantısı gerekir');
+    await expect(bridge.jira!.listRetestIssues!(dc, { projectKey: 'QA', statusId: '10100' })).rejects.toThrow('Jira bağlantısı gerekir');
+    await expect(bridge.jira!.getRetestIssue!(dc, 'QA-12')).rejects.toThrow('Jira bağlantısı gerekir');
+    expect(requestPermission).not.toHaveBeenCalled();
+
+    const valid = {
+      type: 'JIRA_SUBMIT_RETEST',
+      conn: dc,
+      payload: {
+        retestId: 'a1b2c3',
+        issueKey: 'qa-12',
+        outcome: 'not-fixed',
+        comment: '*Yeniden test: Düzelmemiş*\n\n_Test kimliği: yeniden-test-a1b2c3_',
+        screenshots: [],
+      },
+    };
+    expect(validateIncomingMessage(valid, PANEL, RUNTIME).ok).toBe(true);
+    expect(validateIncomingMessage({ ...valid, conn: { ...dc, target: 'cloud' } }, PANEL, RUNTIME).ok).toBe(false);
+    expect(validateIncomingMessage({ ...valid, pat: 'ek' }, PANEL, RUNTIME).ok).toBe(false);
+    expect(validateIncomingMessage(valid, { ...PANEL, url: 'https://shop.example.test' }, RUNTIME).ok).toBe(false);
   });
 });

@@ -20,6 +20,14 @@ import {
   JiraTeamProviderSchema,
   JiraUrlError,
   JiraUserIdentitySchema,
+  RetestError,
+  RetestIssueDetailSchema,
+  RetestIssueKeyInputSchema,
+  RetestIssuesResultSchema,
+  RetestListInputSchema,
+  RetestProjectKeySchema,
+  RetestStatusCatalogSchema,
+  RetestSubmitInputSchema,
   type JiraFetchLike,
   type JiraSubmissionResult,
 } from '@qa-copilot/jira-kit';
@@ -74,6 +82,17 @@ const ExecutionEvidenceBodySchema = DataCenterJiraBodySchema.extend({
 });
 const ExecutionTestsBodySchema = DataCenterJiraBodySchema.extend({ executionId: ExecutionIssueIdSchema });
 const ExecutionRunStatusBodySchema = DataCenterJiraBodySchema.extend(ExecutionRunIdsSchema.shape);
+const RetestStatusesBodySchema = DataCenterJiraBodySchema.extend({
+  projectKey: RetestProjectKeySchema,
+  preferredIssueType: z.string().max(255).optional(),
+});
+const RetestIssuesBodySchema = DataCenterJiraBodySchema.extend(RetestListInputSchema.shape);
+const RetestIssueBodySchema = DataCenterJiraBodySchema.extend({
+  issueKey: RetestIssueKeyInputSchema,
+});
+const RetestSubmitBodySchema = DataCenterJiraBodySchema.extend({
+  payload: RetestSubmitInputSchema,
+});
 
 const SearchUsersBodySchema = BaseJiraBodySchema.extend({
   query: z.string().max(120).default(''),
@@ -506,6 +525,7 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
           durationMs: Date.now() - started,
         });
         if (err instanceof JiraUrlError) return c.json({ error: err.message }, 400);
+        if (err instanceof RetestError) return c.json({ error: err.message }, 502);
         return c.json({ error: err instanceof JiraHttpError ? err.message : failureMessage }, 502);
       }
     });
@@ -528,6 +548,75 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
     (client, { executionId, scenarioId }) => client.getExecutionRunStatus({ executionId, scenarioId }),
     ExecutionStatusNameSchema,
   );
+
+  registerJiraReadRoute(
+    '/api/v1/jira/retest-statuses',
+    'jira.retest-statuses',
+    RetestStatusesBodySchema,
+    'Proje durumları alınamadı.',
+    (client, { projectKey, preferredIssueType }) => client.listRetestStatuses(projectKey, preferredIssueType),
+    RetestStatusCatalogSchema,
+  );
+
+  registerJiraReadRoute(
+    '/api/v1/jira/retest-issues',
+    'jira.retest-issues',
+    RetestIssuesBodySchema,
+    'Yeniden test edilecek hatalar alınamadı.',
+    (client, { projectKey, statusId, issueTypeId, onlyMine, maxResults }) =>
+      client.listRetestIssues({
+        projectKey,
+        statusId,
+        ...(issueTypeId ? { issueTypeId } : {}),
+        ...(onlyMine !== undefined ? { onlyMine } : {}),
+        ...(maxResults !== undefined ? { maxResults } : {}),
+      }),
+    RetestIssuesResultSchema,
+  );
+
+  registerJiraReadRoute(
+    '/api/v1/jira/retest-issue',
+    'jira.retest-issue',
+    RetestIssueBodySchema,
+    'Hata kaydı okunamadı.',
+    (client, { issueKey }) => client.getRetestIssue(issueKey),
+    RetestIssueDetailSchema,
+  );
+
+  app.post('/api/v1/jira/retest-submit', async (c) => {
+    const started = Date.now();
+    const pat = extractPat(c);
+    if (!pat) return c.json({ error: 'X-Jira-Pat başlığı eksik.' }, 401);
+
+    const parsed = RetestSubmitBodySchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Geçersiz yeniden test isteği.' }, 400);
+
+    const check = isAllowedJiraBaseUrl(parsed.data.baseUrl, allowedOrigins, urlOptions);
+    if (!check.ok) return c.json({ error: check.reason }, 403);
+
+    const auditRetest = (status: GatewayAuditEvent['status']) =>
+      audit({
+        timestamp: new Date().toISOString(),
+        action: 'jira.retest-submit',
+        targetOrigin: check.normalizedOrigin,
+        issueKey: parsed.data.payload.issueKey,
+        status,
+        durationMs: Date.now() - started,
+      });
+
+    try {
+      const result = await makeClient(check.normalizedBaseUrl, 'data-center', pat).submitRetest(parsed.data.payload);
+      auditRetest(result.status === 'saved' ? 'ok' : result.status === 'partial' ? 'partial' : 'error');
+      return c.json(result);
+    } catch (err) {
+      auditRetest('error');
+      const error =
+        err instanceof RetestError || err instanceof JiraHttpError
+          ? err.message
+          : 'Yeniden test sonucu kaydedilemedi. Jira’da kaydı kontrol et.';
+      return c.json({ error }, 502);
+    }
+  });
 
   registerJiraReadRoute(
     '/api/v1/jira/search-users',

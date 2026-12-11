@@ -6,6 +6,8 @@ import type {
   JiraIssueLinkInput,
   JiraSubmissionPayload,
   JiraTeamProvider,
+  RetestListInput,
+  RetestSubmitInput,
 } from '@qa-copilot/jira-kit';
 import type {
   JiraConnectionSettings,
@@ -49,6 +51,15 @@ export type ExtensionRequestMessage =
   | { type: 'JIRA_LIST_EXECUTION_TESTS'; conn: JiraConnectionSettings; executionId: string }
   | { type: 'JIRA_LIST_EXECUTION_STATUSES'; conn: JiraConnectionSettings }
   | ({ type: 'JIRA_GET_EXECUTION_RUN_STATUS'; conn: JiraConnectionSettings } & ExecutionRunIds)
+  | {
+      type: 'JIRA_LIST_RETEST_STATUSES';
+      conn: JiraConnectionSettings;
+      projectKey: string;
+      preferredIssueType?: string | undefined;
+    }
+  | { type: 'JIRA_LIST_RETEST_ISSUES'; conn: JiraConnectionSettings; input: RetestListInput }
+  | { type: 'JIRA_GET_RETEST_ISSUE'; conn: JiraConnectionSettings; issueKey: string }
+  | { type: 'JIRA_SUBMIT_RETEST'; conn: JiraConnectionSettings; payload: RetestSubmitInput }
   | { type: 'JIRA_LIST_PROJECTS'; conn: JiraConnectionSettings }
   | { type: 'JIRA_LIST_ISSUE_TYPES'; conn: JiraConnectionSettings; projectKey: string }
   | {

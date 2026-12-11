@@ -19,7 +19,16 @@ import {
   toChromeOriginPattern,
 } from './capture-guard.js';
 import { STORAGE_REDACTION_RULES_KEY } from './bundle-store.js';
-import { ExecutionEvidenceResultSchema, ExecutionStatusNameSchema, ExecutionStatusesSchema, ExecutionTestsResultSchema } from '@qa-copilot/jira-kit';
+import {
+  ExecutionEvidenceResultSchema,
+  ExecutionStatusNameSchema,
+  ExecutionStatusesSchema,
+  ExecutionTestsResultSchema,
+  RetestIssueDetailSchema,
+  RetestIssuesResultSchema,
+  RetestStatusCatalogSchema,
+  RetestSubmitResultSchema,
+} from '@qa-copilot/jira-kit';
 import { z } from 'zod';
 import type {
   JiraAttachmentInput,
@@ -213,8 +222,12 @@ export function createExtensionHostBridge(): HostBridge {
       return sendJiraRpc<JiraUserIdentity>({ type: 'JIRA_TEST_CONNECTION', conn, ...(candidatePat ? { candidatePat } : {}) });
     },
 
-    async listProjects(conn: JiraConnectionSettings): Promise<JiraProjectSummary[]> {
-      await ensureHostOriginPermission(conn.gatewayUrl?.trim() || conn.baseUrl);
+    async listProjects(conn: JiraConnectionSettings, opts?: { requestPermission?: boolean }): Promise<JiraProjectSummary[]> {
+      if (opts?.requestPermission === false) {
+        await requireExecutionReadPermission(conn);
+      } else {
+        await ensureHostOriginPermission(conn.gatewayUrl?.trim() || conn.baseUrl);
+      }
       return sendJiraRpc<JiraProjectSummary[]>({ type: 'JIRA_LIST_PROJECTS', conn });
     },
 
@@ -293,6 +306,55 @@ export function createExtensionHostBridge(): HostBridge {
       const result = ExecutionStatusNameSchema.safeParse(await sendJiraRpc({ type: 'JIRA_GET_EXECUTION_RUN_STATUS', conn, ...ids }));
       if (!result.success) throw new Error('Mevcut sonuç okunamadı.');
       return result.data;
+    },
+
+    async listRetestStatuses(conn, projectKey, preferredIssueType) {
+      await requireExecutionReadPermission(conn);
+      const raw = await sendJiraRpc<unknown>({
+        type: 'JIRA_LIST_RETEST_STATUSES',
+        conn,
+        projectKey,
+        ...(preferredIssueType ? { preferredIssueType } : {}),
+      });
+      const parsed = RetestStatusCatalogSchema.safeParse(raw);
+      if (!parsed.success) throw new Error('Proje durumları okunamadı.');
+      return parsed.data;
+    },
+
+    async listRetestIssues(conn, input) {
+      await requireExecutionReadPermission(conn);
+      const raw = await sendJiraRpc<unknown>({
+        type: 'JIRA_LIST_RETEST_ISSUES',
+        conn,
+        input,
+      });
+      const parsed = RetestIssuesResultSchema.safeParse(raw);
+      if (!parsed.success) throw new Error('Yeniden test edilecek hatalar okunamadı.');
+      return parsed.data;
+    },
+
+    async getRetestIssue(conn, issueKey) {
+      await requireExecutionReadPermission(conn);
+      const raw = await sendJiraRpc<unknown>({
+        type: 'JIRA_GET_RETEST_ISSUE',
+        conn,
+        issueKey,
+      });
+      const parsed = RetestIssueDetailSchema.safeParse(raw);
+      if (!parsed.success) throw new Error('Hata kaydı okunamadı.');
+      return parsed.data;
+    },
+
+    async submitRetest(conn, payload) {
+      await ensureHostOriginPermission(conn.gatewayUrl?.trim() || conn.baseUrl);
+      const raw = await sendJiraRpc<unknown>({
+        type: 'JIRA_SUBMIT_RETEST',
+        conn,
+        payload,
+      });
+      const parsed = RetestSubmitResultSchema.safeParse(raw);
+      if (!parsed.success) throw new Error('Yeniden test sonucunun kaydedildiği doğrulanamadı. Jira’da kontrol et.');
+      return parsed.data;
     },
 
     async searchUsers(conn, opts): Promise<JiraFieldSearchOption[]> {

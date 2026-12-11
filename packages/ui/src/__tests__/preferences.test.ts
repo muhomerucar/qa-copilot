@@ -170,3 +170,33 @@ describe('sanitizePreferences — koşum yorumu bilgileri', () => {
     expect(sanitizePreferences({ ...legacy, executionCommentFields: 'steps' }).executionCommentFields).toEqual(all);
   });
 });
+
+describe('sanitizePreferences — yeniden test seçimleri', () => {
+  it('geçerli proje ve sayısal durum/kayıt tipi kimliklerini korur', () => {
+    const out = sanitizePreferences({
+      retestProjectKey: ' qa ',
+      retestStatusId: '10100',
+      retestStatusName: 'Test Aşaması',
+      retestIssueTypeId: '10004',
+      retestOnlyMine: true,
+    });
+    expect(out.retestProjectKey).toBe('QA');
+    expect(out.retestStatusId).toBe('10100');
+    expect(out.retestStatusName).toBe('Test Aşaması');
+    expect(out.retestIssueTypeId).toBe('10004');
+    expect(out.retestOnlyMine).toBe(true);
+  });
+
+  it('negatif: enjeksiyon adayı proje anahtarı veya sayısal olmayan kimlik reddedilir', () => {
+    const out = sanitizePreferences({
+      retestProjectKey: 'QA" OR 1=1',
+      retestStatusId: 'Test',
+      retestIssueTypeId: '../1',
+      retestOnlyMine: 'evet',
+    });
+    expect(out.retestProjectKey).toBe('');
+    expect(out.retestStatusId).toBe('');
+    expect(out.retestIssueTypeId).toBe('');
+    expect(out.retestOnlyMine).toBe(false);
+  });
+});

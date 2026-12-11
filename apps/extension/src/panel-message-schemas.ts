@@ -1,5 +1,18 @@
 import { JiraTargetSchema, NetworkRequestSchema } from '@qa-copilot/core';
-import { ExecutionEvidenceInputSchema, ExecutionIssueIdSchema, ExecutionRunIdsSchema, JiraAttachmentInputSchema, JiraIssueKeySchema, JiraIssueLinkInputSchema, JiraSubmissionPayloadSchema, JiraTeamProviderSchema } from '@qa-copilot/jira-kit';
+import {
+  ExecutionEvidenceInputSchema,
+  ExecutionIssueIdSchema,
+  ExecutionRunIdsSchema,
+  JiraAttachmentInputSchema,
+  JiraIssueKeySchema,
+  JiraIssueLinkInputSchema,
+  JiraSubmissionPayloadSchema,
+  JiraTeamProviderSchema,
+  RetestIssueKeyInputSchema,
+  RetestListInputSchema,
+  RetestProjectKeySchema,
+  RetestSubmitInputSchema,
+} from '@qa-copilot/jira-kit';
 import { LlmConnectionTargetSchema, LlmRequestIdSchema, LlmTestConnectionRequestSchema } from '@qa-copilot/ui/llm-runtime';
 import { z } from 'zod';
 
@@ -84,6 +97,27 @@ export const PANEL_MESSAGE_SCHEMAS = {
   JIRA_GET_EXECUTION_RUN_STATUS: ExecutionRunIdsSchema.extend({
     type: z.literal('JIRA_GET_EXECUTION_RUN_STATUS'), conn: JiraDataCenterConnectionSchema,
   }),
+  JIRA_LIST_RETEST_STATUSES: z.object({
+    type: z.literal('JIRA_LIST_RETEST_STATUSES'),
+    conn: JiraDataCenterConnectionSchema,
+    projectKey: RetestProjectKeySchema,
+    preferredIssueType: z.string().max(255).optional(),
+  }).strict(),
+  JIRA_LIST_RETEST_ISSUES: z.object({
+    type: z.literal('JIRA_LIST_RETEST_ISSUES'),
+    conn: JiraDataCenterConnectionSchema,
+    input: RetestListInputSchema,
+  }).strict(),
+  JIRA_GET_RETEST_ISSUE: z.object({
+    type: z.literal('JIRA_GET_RETEST_ISSUE'),
+    conn: JiraDataCenterConnectionSchema,
+    issueKey: RetestIssueKeyInputSchema,
+  }).strict(),
+  JIRA_SUBMIT_RETEST: z.object({
+    type: z.literal('JIRA_SUBMIT_RETEST'),
+    conn: JiraDataCenterConnectionSchema,
+    payload: RetestSubmitInputSchema,
+  }).strict(),
   JIRA_LIST_PROJECTS: z
     .object({ type: z.literal('JIRA_LIST_PROJECTS'), conn: JiraConnectionSettingsSchema })
     .strict(),
@@ -195,6 +229,10 @@ export const PANEL_MESSAGE_REJECTION: Partial<Record<PanelMessageType, string>> 
   JIRA_LIST_EXECUTION_TESTS: 'Koşum kaydının anahtarını kontrol et.',
   JIRA_LIST_EXECUTION_STATUSES: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_GET_EXECUTION_RUN_STATUS: 'Koşum ve test anahtarlarını kontrol et.',
+  JIRA_LIST_RETEST_STATUSES: 'Geçersiz Jira proje isteği.',
+  JIRA_LIST_RETEST_ISSUES: 'Geçersiz yeniden test liste isteği.',
+  JIRA_GET_RETEST_ISSUE: 'Geçersiz Jira kayıt anahtarı.',
+  JIRA_SUBMIT_RETEST: 'Yeniden test bilgilerini ve görüntüleri kontrol et.',
   JIRA_LIST_PROJECTS: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_LIST_ISSUE_TYPES: 'Geçersiz Jira proje isteği.',
   JIRA_FETCH_CREATEMETA: 'Geçersiz Jira alan isteği.',

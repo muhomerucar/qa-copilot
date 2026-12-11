@@ -126,7 +126,7 @@ describe('validateIncomingMessage — gönderici ve payload doğrulaması', () =
   });
 
   it('negatif: sayfa bağlamı (sender.tab) PAT/Jira/oturum kontrol mesajı gönderemez', () => {
-    for (const type of ['JIRA_SET_PAT', 'JIRA_HAS_PAT', 'JIRA_CLEAR_PAT', 'JIRA_SUBMIT_ISSUE', 'JIRA_LIST_PROJECTS', 'JIRA_LIST_ISSUE_TYPES', 'START_SESSION', 'STOP_SESSION', 'DISCARD_SESSION', 'CAPTURE_BUG_NOW', 'GET_SESSION_STATE', 'GET_PENDING_BUNDLE', 'CLEAR_PENDING_BUNDLE']) {
+    for (const type of ['JIRA_SET_PAT', 'JIRA_HAS_PAT', 'JIRA_CLEAR_PAT', 'JIRA_SUBMIT_ISSUE', 'JIRA_LIST_PROJECTS', 'JIRA_LIST_ISSUE_TYPES', 'JIRA_LIST_RETEST_STATUSES', 'JIRA_LIST_RETEST_ISSUES', 'JIRA_GET_RETEST_ISSUE', 'JIRA_SUBMIT_RETEST', 'START_SESSION', 'STOP_SESSION', 'DISCARD_SESSION', 'CAPTURE_BUG_NOW', 'GET_SESSION_STATE', 'GET_PENDING_BUNDLE', 'CLEAR_PENDING_BUNDLE']) {
       expect(validateIncomingMessage({ type, pat: 'x' }, fromPage, RUNTIME).ok, type).toBe(false);
     }
   });

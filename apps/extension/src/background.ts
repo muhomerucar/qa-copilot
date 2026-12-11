@@ -46,6 +46,10 @@ import {
   JiraProjectSummarySchema,
   JiraRestClient,
   JiraSubmissionResultSchema,
+  RetestIssueDetailSchema,
+  RetestIssuesResultSchema,
+  RetestStatusCatalogSchema,
+  RetestSubmitResultSchema,
 } from '@qa-copilot/jira-kit';
 import type {
   CaptureScreenshotResult,
@@ -1159,6 +1163,71 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
           const raw = await callGatewayOrThrow(gatewayUrl.trim(), '/api/v1/jira/execution-run-status', pat, { baseUrl, target, ...ids });
           const result = ExecutionStatusNameSchema.safeParse(raw);
           if (!result.success) throw new Error('Mevcut sonuç okunamadı.');
+          return result.data;
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_LIST_RETEST_STATUSES': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const { baseUrl, target, gatewayUrl } = msg.conn;
+          if (!gatewayUrl?.trim()) return makeJiraClient(msg.conn, pat).listRetestStatuses(msg.projectKey, msg.preferredIssueType);
+          const raw = await callGatewayOrThrow(gatewayUrl.trim(), '/api/v1/jira/retest-statuses', pat, {
+            baseUrl,
+            target,
+            projectKey: msg.projectKey,
+            ...(msg.preferredIssueType ? { preferredIssueType: msg.preferredIssueType } : {}),
+          });
+          const result = RetestStatusCatalogSchema.safeParse(raw);
+          if (!result.success) throw new Error('Proje durumları okunamadı.');
+          return result.data;
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_LIST_RETEST_ISSUES': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const { baseUrl, target, gatewayUrl } = msg.conn;
+          if (!gatewayUrl?.trim()) return makeJiraClient(msg.conn, pat).listRetestIssues(msg.input);
+          const raw = await callGatewayOrThrow(gatewayUrl.trim(), '/api/v1/jira/retest-issues', pat, {
+            baseUrl,
+            target,
+            ...msg.input,
+          });
+          const result = RetestIssuesResultSchema.safeParse(raw);
+          if (!result.success) throw new Error('Yeniden test edilecek hatalar okunamadı.');
+          return result.data;
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_GET_RETEST_ISSUE': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const { baseUrl, target, gatewayUrl } = msg.conn;
+          if (!gatewayUrl?.trim()) return makeJiraClient(msg.conn, pat).getRetestIssue(msg.issueKey);
+          const raw = await callGatewayOrThrow(gatewayUrl.trim(), '/api/v1/jira/retest-issue', pat, {
+            baseUrl,
+            target,
+            issueKey: msg.issueKey,
+          });
+          const result = RetestIssueDetailSchema.safeParse(raw);
+          if (!result.success) throw new Error('Hata kaydı okunamadı.');
+          return result.data;
+        });
+        sendResponse(res);
+        return;
+      }
+      case 'JIRA_SUBMIT_RETEST': {
+        const res = await runConnectedJiraRpc(msg.conn, async (pat) => {
+          const { baseUrl, target, gatewayUrl } = msg.conn;
+          if (!gatewayUrl?.trim()) return makeJiraClient(msg.conn, pat).submitRetest(msg.payload);
+          const raw = await callGatewayOrThrow(gatewayUrl.trim(), '/api/v1/jira/retest-submit', pat, {
+            baseUrl,
+            target,
+            payload: msg.payload,
+          });
+          const result = RetestSubmitResultSchema.safeParse(raw);
+          if (!result.success) throw new Error('Yeniden test sonucunun kaydedildiği doğrulanamadı. Jira’da kontrol et.');
           return result.data;
         });
         sendResponse(res);

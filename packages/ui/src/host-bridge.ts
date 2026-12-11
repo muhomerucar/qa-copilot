@@ -26,8 +26,14 @@ import type {
   JiraSubmissionResult,
   JiraUserIdentity,
   JiraTeamProvider,
+  RetestIssueDetail,
+  RetestIssuesResult,
+  RetestListInput,
+  RetestStatusCatalog,
+  RetestSubmitInput,
+  RetestSubmitResult,
 } from '@qa-copilot/jira-kit';
-import { EXECUTION_COMMENT_FIELDS } from '@qa-copilot/jira-kit';
+import { EXECUTION_COMMENT_FIELDS, RetestNumericIdSchema, RetestProjectKeySchema } from '@qa-copilot/jira-kit';
 import {
   PROVIDER_PRESETS,
   type ConnectionTestResult,
@@ -99,7 +105,7 @@ export interface JiraHostBridge {
   getSessionUser?(conn?: JiraConnectionSettings): Promise<JiraUserIdentity | null>;
   testConnection(conn: JiraConnectionSettings, candidatePat?: string): Promise<JiraUserIdentity>;
   /** Kullanıcının erişebildiği projeler (proje seçimi Jira'dan gelir). */
-  listProjects?(conn: JiraConnectionSettings): Promise<JiraProjectSummary[]>;
+  listProjects?(conn: JiraConnectionSettings, opts?: { requestPermission?: boolean }): Promise<JiraProjectSummary[]>;
   /** Projede oluşturulabilen kayıt tipleri. */
   listIssueTypes?(conn: JiraConnectionSettings, projectKey: string): Promise<JiraIssueTypeSummary[]>;
   fetchCreateMeta(
@@ -121,6 +127,10 @@ export interface JiraHostBridge {
   listExecutionTests?(conn: JiraConnectionSettings, executionId: string): Promise<ExecutionTestsResult>;
   listExecutionStatuses?(conn: JiraConnectionSettings): Promise<string[]>;
   getExecutionRunStatus?(conn: JiraConnectionSettings, ids: ExecutionRunIds): Promise<string>;
+  listRetestStatuses?(conn: JiraConnectionSettings, projectKey: string, preferredIssueType?: string): Promise<RetestStatusCatalog>;
+  listRetestIssues?(conn: JiraConnectionSettings, input: RetestListInput): Promise<RetestIssuesResult>;
+  getRetestIssue?(conn: JiraConnectionSettings, issueKey: string): Promise<RetestIssueDetail>;
+  submitRetest?(conn: JiraConnectionSettings, payload: RetestSubmitInput): Promise<RetestSubmitResult>;
   searchUsers?(
     conn: JiraConnectionSettings,
     opts: {
@@ -350,6 +360,12 @@ export interface UiPreferences {
   openReportSections: ReportSectionId[];
   /** Xray koşum yorumuna eklenecek bilgiler; boşsa yorum sunulmaz. */
   executionCommentFields: ExecutionCommentField[];
+  /** Yeniden test sekmesinde son seçilen proje ve test durumu (gizli değildir). */
+  retestProjectKey: string;
+  retestStatusId: string;
+  retestStatusName: string;
+  retestIssueTypeId: string;
+  retestOnlyMine: boolean;
 }
 
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
@@ -372,6 +388,11 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   enableJwt: true,
   openReportSections: [],
   executionCommentFields: [...EXECUTION_COMMENT_FIELDS],
+  retestProjectKey: '',
+  retestStatusId: '',
+  retestStatusName: '',
+  retestIssueTypeId: '',
+  retestOnlyMine: false,
 };
 
 /** Sistem tema tercihini algılar (Node/SSR/test ortamında deterministik olarak 'light' döner). */
@@ -447,6 +468,18 @@ export function supportsExecutionEvidence(bridge: HostBridge): boolean {
   return bridge.mode === 'extension' && !!bridge.captureExecutionScreenshot && !!bridge.jira?.saveExecutionEvidence;
 }
 
+/** Yeniden test yalnızca ekran görüntüsü alıp Jira Data Center'a yazabilen eklentide çalışır. */
+export function supportsRetest(bridge: HostBridge): boolean {
+  return (
+    bridge.mode === 'extension' &&
+    !!bridge.captureExecutionScreenshot &&
+    !!bridge.jira?.listRetestStatuses &&
+    !!bridge.jira?.listRetestIssues &&
+    !!bridge.jira?.getRetestIssue &&
+    !!bridge.jira?.submitRetest
+  );
+}
+
 export function sanitizePreferences(raw: unknown): UiPreferences {
   const out: Record<string, unknown> = {
     ...DEFAULT_UI_PREFERENCES,
@@ -467,6 +500,19 @@ export function sanitizePreferences(raw: unknown): UiPreferences {
     if (key === 'llmEndpoint' && isTemplateEndpoint(value as string)) continue;
     // Sorgusunda anahtar olan adres diske yazılmaz (v0.4.1 G5)
     if (key === 'llmEndpoint' && endpointCarriesCredential(value as string)) continue;
+    if (key === 'retestProjectKey') {
+      const parsed = value === '' ? { success: true as const, data: '' } : RetestProjectKeySchema.safeParse(value);
+      if (!parsed.success) continue;
+      out[key] = parsed.data;
+      continue;
+    }
+    if (key === 'retestStatusId' || key === 'retestIssueTypeId') {
+      const parsed = value === '' ? { success: true as const, data: '' } : RetestNumericIdSchema.safeParse(value);
+      if (!parsed.success) continue;
+      out[key] = parsed.data;
+      continue;
+    }
+    if (key === 'retestStatusName' && (value as string).length > 200) continue;
     out[key] = value;
   }
   out['llmProfiles'] = sanitizeLlmProfiles(source['llmProfiles']);
