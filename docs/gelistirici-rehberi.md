@@ -170,7 +170,7 @@ Bunlar kod ve CI düzeyinde test edildi; aşağıdakiler **canlı ortamda henüz
 * Görsel içi piksel metni için otomatik OCR yoktur; ekran görüntüsü varsayılan olarak gönderilmez, gönderilmek istendiğinde koruma kullanıcının rızasına ve `BlurModal` *Gizle* aracına dayanır.
 * `pnpm eval` gerçek bir modelin davranışını (PII geri yazma, injection'a uyma) ölçmez.
 * Xray koşum kanıtı (eklentide **Koşum kanıtı** sekmesi) sahte Jira/Xray yanıtlarıyla test edildi. Test ve statü listeleri, mevcut statünün okunması, koşum yorumu, eklerin yüklenmesi ve açılması, yazma sonrası doğrulama ve bağlı bulgu gerçek Xray Data Center’da henüz denenmedi. Xray Cloud desteklenmez. Canlı doğrulama için [uyumluluk belgesinin §3 bölümüne](16-xray-kosum-kaniti-tasarim-ve-uyumluluk.md#3-sürümden-önce-canlı-doğrulanacaklar) bakın.
-* Yeniden test (eklentide **Yeniden test** sekmesi) sahte Jira Data Center sunucusuyla test edildi; gerçek Jira'da henüz denenmedi. Jira Cloud desteklenmez, ağ ve konsol günlükleri henüz eklenmez ([plan](18-yeniden-test-plani.md)).
+* Yeniden test (eklentide **Yeniden test** sekmesi) sahte Jira Data Center sunucusuyla test edildi; gerçek Jira'da henüz denenmedi. Jira Cloud desteklenmez. Aynı anda tek kayıt sürer; yeniden test kaydı bulgu kaydından ayrı saklanır ([plan](18-yeniden-test-plani.md)).
 * Performans kanıtı yalnızca yerel test sayfasında (gerçek eklenti, headless Chromium) ölçüldü; gerçek sitelerde ve yavaş ağlarda değerleri henüz insan gözüyle karşılaştırılmadı. Adım beklemesi tahmindir; kayıt durdurulmadan önceki son ~1 sn'lik ölçüm düşebilir ([15-performans-kaniti.md](15-performans-kaniti.md) §8).
 * Gateway kimlik doğrulaması yoktur; DNS rebinding korunmaz.
 

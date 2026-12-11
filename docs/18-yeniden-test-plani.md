@@ -1,6 +1,6 @@
 # Yeniden test: ister analizi ve geliştirme planı
 
-**Tarih:** 11 Aralık 2026 · **Kaynak:** kullanıcı talebi · **Hedef sürüm:** v0.6.0 · **Durum:** Dalga 1 tamamlandı, yayımlanmadı; kullanıcı kurumsal Jira'da deneyecek. Dalga 2 ve 3 bekliyor
+**Tarih:** 11 Aralık 2026 · **Kaynak:** kullanıcı talebi · **Hedef sürüm:** v0.6.0 · **Durum:** Dalga 1 ve 2 tamamlandı, yayımlanmadı; gerçek kurumsal Jira'da henüz denenmedi. Dalga 3 bekliyor
 
 ## 1. İster analizi
 
@@ -162,6 +162,8 @@ Görüntü, kayda hiç dokunmayan mevcut `captureExecutionScreenshot` ile alın�
 | 2.3 | Panelde amaç ayrımı ve **Test et** hâli | `useLiveSession.ts`, `useRetest.ts` (yeni), `LiveSessionPanel.tsx` | L | G3, A6, A7 |
 | 2.4 | Adım, istek ve konsol seçimi; maskeleme özeti | `RetestView.tsx` | M | G5, G7, A9 |
 | 2.5 | Günlük `.zip`'i (bugünkü her zaman bulgu raporu içerir) | `jira-kit/src/zip-builder.ts` | S | A8 |
+
+**Sonuç (11 Aralık 2026):** tamamlandı. R1–R6'nın her biri testle korunuyor; A5–A9 ve A13 gerçek eklentide, sahte Jira Data Center'a karşı `apps/extension/e2e/retest.spec.ts` ile geçti. Toplam JS 729.360 / 730.000 bayt: panelde çalışmayan şemalar ve ön yükleme kodu paketten çıkarıldı, sınır değişmedi. Dalga 3'te panele kod eklenirse önce sınır konuşulmalı.
 
 ### Dalga 3 — Sağlamlaştırma ve sürüm
 
