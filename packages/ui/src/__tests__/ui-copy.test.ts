@@ -1,20 +1,20 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { PROVIDER_PRESETS } from '@qa-copilot/llm-adapters';
 
 /**
  * Türkçe arayüz metni taraması (`.agents/skills/qa-copilot-tr-copy`, SKILL §1 Temel 1 ve 2).
- * Bileşenlerdeki görünür metin adayları (JSX metni + dize sabitleri) çıkarılır; kod parçaları (sınıf adı, yol,
+ * Arayüz kodundaki görünür metin adayları (JSX metni + dize sabitleri) çıkarılır; kod parçaları (sınıf adı, yol,
  * tek tanımlayıcı) ayıklanır. Kural yalnızca ölçülebilir olanı denetler; üslup rehberi beceridedir.
  */
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
-const COMPONENTS = join(SRC, 'components');
-const files = [
-  ...readdirSync(COMPONENTS).filter((f) => f.endsWith('.tsx')).map((f) => join(COMPONENTS, f)),
-  join(SRC, 'AppShell.tsx'),
-];
+/** Bildirim ve hata metinleri kancalarda da yazılır; örnek vaka verisi (sentetik uygulama ekranı) arayüz metni değildir. */
+const files = readdirSync(SRC, { recursive: true, encoding: 'utf-8' })
+  .filter((f) => /\.tsx?$/.test(f) && !f.startsWith('__tests__') && f !== 'sample-data.ts')
+  .map((f) => join(SRC, f));
 
 /** Teknik yapılandırma ekranı: sağlayıcı/uç nokta gibi terimler burada meşrudur (AGENTS.md §4.5). */
 const SETTINGS_ONLY = new Set(['SettingsView.tsx', 'TrackedServicesCard.tsx']);
@@ -22,22 +22,47 @@ const SETTINGS_ONLY = new Set(['SettingsView.tsx', 'TrackedServicesCard.tsx']);
 /** Akışa sızmaması gereken İngilizce/teknik terimler (biçim adları HAR, cURL, JSON, Markdown, log serbesttir). */
 const FLOW_BANNED = /\b(charter|mock|endpoint|payload|blur|preview|draft|offline|pat)\b/i;
 
+/** Kod taşıyan JSX nitelikleri: değerleri ekranda görünmez. */
+const CODE_ATTRS = /^(className|id|key|type|role|htmlFor|name|value|style|href|d|viewBox|data-.*|aria-(?!label$|description$|valuetext$).*)$/;
+const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
+const decode = (t: string) => t.replace(/&amp;/g, '&').replace(/&apos;/g, "'").replace(/&quot;/g, '"');
+
+/**
+ * Dosyayı TypeScript çözümleyicisiyle okur. JSX çocukları tek metin sayılır: satır sonu boşluk olur, `{…}` ve iç öğe
+ * `${x}` yer tutucusuna döner; böylece `API Anahtarı {durum}` gibi parçalı etiketler de taranır.
+ */
 export function visibleTexts(src: string): string[] {
-  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+  const file = ts.createSourceFile('x.tsx', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const out: string[] = [];
-  const noClass = code
-    .replace(/className=(\{`[^`]*`\}|"[^"]*"|\{'[^']*'\})/g, '')
-    // JSX varlıkları metindir; `;` içerdikleri için kod sanılıp atlanmasınlar
-    .replace(/&amp;/g, '&')
-    .replace(/&apos;/g, "'")
-    .replace(/&quot;/g, '"');
-  for (const m of noClass.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`]*)`/g)) out.push(m[1] ?? m[2] ?? m[3] ?? '');
-  for (const m of noClass.matchAll(/>([^<>{}]*[A-Za-zÇĞİÖŞÜçğıöşü][^<>{}]*)</g)) {
-    const t = m[1]!.replace(/\s+/g, ' ').trim();
-    // `>` ile `<` arasına düşen kod (tür parametresi, üçlü ifade) metin değildir
-    if (!/[;=]|&&|\|\||\?\s*\(/.test(t)) out.push(t);
-  }
-  return out.filter((t) => /\s/.test(t) || /\.\.\.|…/.test(t)).filter((t) => !/^(qc-|\.{0,2}\/|@)/.test(t));
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isTypeNode(node)) return;
+    if (ts.isJsxAttribute(node) && CODE_ATTRS.test(node.name.getText(file))) return;
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      let text = '';
+      for (const child of node.children) {
+        if (ts.isJsxText(child)) text += decode(child.text);
+        else if (ts.isJsxExpression(child) && child.expression && ts.isStringLiteralLike(child.expression)) text += child.expression.text;
+        else {
+          text += '${x}';
+          visit(child);
+        }
+      }
+      if (/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(text.replaceAll('${x}', ''))) out.push(oneLine(text));
+      if (ts.isJsxElement(node)) visit(node.openingElement.attributes);
+      return;
+    }
+    if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
+      const text = ts.isTemplateExpression(node)
+        ? node.head.text + node.templateSpans.map((span) => '${x}' + span.literal.text).join('')
+        : node.text;
+      if (/\s|\.\.\.|…/.test(text.replaceAll('${x}', ''))) out.push(oneLine(text));
+      if (ts.isTemplateExpression(node)) node.templateSpans.forEach((span) => visit(span.expression));
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return out.filter((t) => !/^(qc-|\.{0,2}\/|@)/.test(t));
 }
 
 /**
@@ -47,7 +72,7 @@ export function visibleTexts(src: string): string[] {
  */
 const PROPER = new Set([
   'AI', 'Jira', 'Xray', 'Markdown', 'Logcat', 'GitHub', 'ChatGPT', 'Claude', 'Copilot', 'Cloud', 'Data', 'Center', 'Wiki',
-  'Markup', 'GraphQL', 'Co-Pilot', 'Chrome', 'Firefox', 'Enter', 'Tab', 'Shift', 'Escape', 'Ayarlar', 'Ayarlar’dan', "Ayarlar'dan",
+  'Markup', 'GraphQL', 'Co-Pilot', 'Chrome', 'Firefox', 'Android', 'Enter', 'Tab', 'Shift', 'Escape', 'Ayarlar', 'Ayarlar’dan', "Ayarlar'dan",
   'Jira’dan', 'Jira’ya', 'Jira’yı', "Jira'ya", "Jira'dan", "Jira'da", 'Ollama', 'BYO-Chat', 'Studio',
 ]);
 const STEP_NAMES = /Kontrol Et|Bulgu Kaydı/g;
@@ -63,10 +88,11 @@ export function titleCaseWords(t: string): string[] {
     if (!/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(tokens[i]!)) continue;
     const first = !seenWord;
     seenWord = true;
-    if (first) continue;
+    // Metnin tamamı ayraçtaysa (alan adının yanındaki küçük not) ilk kelime de küçük harflidir
+    if (first && !/^\([A-ZÇĞİÖŞÜ]/.test(tokens[i]!)) continue;
     const w = tokens[i]!.replace(/^[(“"'+[]+|[)\]”"',;.:?!]+$/g, '');
-    if (!/^[A-ZÇĞİÖŞÜ][a-zçğıöşü]/.test(w) || PROPER.has(w)) continue;
-    if (/[.:?!→]$/.test(tokens[i - 1]!)) continue; // yeni cümle
+    if (!/^[A-ZÇĞİÖŞÜ]-?[a-zçğıöşü]/.test(w) || PROPER.has(w)) continue;
+    if (i > 0 && /[.:?!→]$/.test(tokens[i - 1]!)) continue; // yeni cümle
     bad.push(w);
   }
   return bad;
@@ -124,7 +150,28 @@ describe('kuralın kendisi: cümle düzeni', () => {
   });
 });
 
-describe('arayüz metni taraması (tüm bileşenler)', () => {
+describe('kuralın kendisi: parçalı JSX metni', () => {
+  it('satıra bölünen, `{…}` ile karışan ve ayraç içindeki etiketler yakalanır', () => {
+    const bad = (src: string) => visibleTexts(src).flatMap(titleCaseWords);
+    expect(bad('<p><strong>Canlı kayıt:</strong> Aktif sekmede Kaydı\n  Başlat ile başla{" "}</p>')).toEqual(['Kaydı', 'Başlat']);
+    expect(bad("<label>AI API Anahtarı {on ? '— Oturumda aktif' : ''}</label>")).toEqual(['Anahtarı']);
+    expect(bad('<label>\n  Jira Cloud E-posta\n</label>')).toEqual(['E-posta']);
+    expect(bad('<span>\n  (Otomatik)\n</span>')).toEqual(['Otomatik']);
+    expect(bad('<span>(otomatik)</span>')).toEqual([]);
+    expect(bad('<p><strong>Dosya:</strong> Ekran görüntüsü ekle</p>')).toEqual([]);
+  });
+
+  it('tek kelimelik JSX metni de taranır', () => {
+    expect(visibleTexts('<button>Preview</button>')).toContain('Preview');
+  });
+});
+
+describe('arayüz metni taraması (tüm arayüz kodu)', () => {
+  it('orta nokta (·) ile birleştirilmiş metin yok (DESIGN.md §3)', () => {
+    const bad = files.flatMap((f) => visibleTexts(readFileSync(f, 'utf-8')).filter((t) => t.includes('·')).map((t) => `${basename(f)}: ${t}`));
+    expect(bad).toEqual([]);
+  });
+
   it('"..." yerine "…" kullanılır', () => {
     const bad = files.flatMap((f) => visibleTexts(readFileSync(f, 'utf-8')).filter(asciiEllipsis).map((t) => `${basename(f)}: ${t}`));
     expect(bad).toEqual([]);

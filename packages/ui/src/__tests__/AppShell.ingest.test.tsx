@@ -60,6 +60,48 @@ describe('AppShell — kanıt alımı (dosya, yapıştırma) güvenlik ve hata s
     expect(fileInputs(container).any.accept.split(',')).toEqual(expect.arrayContaining(['.ips', '.crash', '.logcat']));
   });
 
+  it('Yakala adımında sayfanın herhangi bir yerine bırakılan dosya eklenir; diğer adımda eklenmez', async () => {
+    const user = userEvent.setup();
+    const { bridge } = makeBridge();
+    const { container } = render(<AppShell bridge={bridge} initialBundle={createSampleEvidenceBundle()} />);
+    const drag = (type: string, file?: File) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      const dataTransfer = { types: ['Files'], files: file ? [file] : [], dropEffect: '' };
+      Object.defineProperty(ev, 'dataTransfer', { value: dataTransfer });
+      fireEvent(screen.getByRole('main'), ev);
+      return { ev, dataTransfer };
+    };
+    const over = drag('dragover');
+    expect(over.ev.defaultPrevented).toBe(true);
+    expect(over.dataTransfer.dropEffect).toBe('copy');
+    expect(screen.getByText('Eklemek için dosyayı bırak.')).toBeVisible();
+    expect(container.querySelector('.qc-card.is-dragover')).not.toBeNull();
+    drag('drop', new File(['sepet notu'], 'birakilan.txt', { type: 'text/plain' }));
+    expect(await screen.findByText('birakilan.txt')).toBeVisible();
+    expect(screen.queryByText('Eklemek için dosyayı bırak.')).toBeNull();
+
+    await user.click(screen.getAllByRole('button', { name: /^Kontrol Et/ })[0]!);
+    const blocked = drag('dragover');
+    expect(blocked.ev.defaultPrevented).toBe(true); // dosya sekmede açılıp paneli kapatmaz
+    expect(blocked.dataTransfer.dropEffect).toBe('none');
+    drag('drop', new File(['x'], 'ikinci.txt', { type: 'text/plain' }));
+    await user.click(screen.getByRole('button', { name: /^Yakala/ }));
+    await flush();
+    expect(screen.queryByText('ikinci.txt')).toBeNull();
+  });
+
+  it('yapıştırma kutusundaki "Kanıta ekle" birincil değildir ve boşken kapalıdır', async () => {
+    const user = userEvent.setup();
+    const { bridge } = makeBridge();
+    const { container } = render(<AppShell bridge={bridge} initialBundle={createSampleEvidenceBundle()} />);
+    await user.click(screen.getByRole('button', { name: 'cURL veya log metni yapıştır' }));
+    const add = screen.getByRole('button', { name: 'Kanıta ekle' });
+    expect(add).toBeDisabled();
+    expect(container.querySelectorAll('.qc-btn-primary')).toHaveLength(1);
+    await user.type(screen.getByLabelText('cURL, HAR JSON veya Logcat metni'), 'bir not');
+    expect(add).toBeEnabled();
+  });
+
   it('HAR istek seçimi, dosya özellikle seçilene kadar diğer çağrıları isteme taşımaz', async () => {
     const user = userEvent.setup();
     const { bridge, copyText } = makeBridge({ llmProvider: 'byo-chat' });
@@ -122,6 +164,49 @@ describe('AppShell — kanıt alımı (dosya, yapıştırma) güvenlik ve hata s
     expect(screen.getByRole('alert')).toHaveTextContent('En fazla 8 ekran görüntüsü eklenebilir');
     expect(screen.getByText(/Ekran görüntüleri \(8\)/)).toBeInTheDocument();
     expect(screen.queryByText(/Ekran görüntüleri \(9\)/)).toBeNull();
+  });
+
+  it('aynı anda seçilen görsellerin hepsi eklenir; sınır dolmadıkça uyarı çıkmaz', async () => {
+    const { bridge } = makeBridge();
+    const { container } = render(<AppShell bridge={bridge} />);
+    const files = ['a', 'b', 'c'].map((name) => new File([pngBytes()], `${name}.png`, { type: 'image/png' }));
+    fireEvent.change(fileInputs(container).image, { target: { files } });
+    expect(await screen.findByText('Ekran görüntüleri (3)')).toBeInTheDocument();
+    await flush();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('tek seçimde sınır aşılırsa ilk sekiz görsel eklenir ve uyarı bir kez görünür', async () => {
+    const { bridge } = makeBridge();
+    const { container } = render(<AppShell bridge={bridge} />);
+    const files = Array.from({ length: 10 }, (_, i) => new File([pngBytes()], `s${i}.png`, { type: 'image/png' }));
+    fireEvent.change(fileInputs(container).image, { target: { files } });
+    expect(await screen.findByText('Ekran görüntüleri (8)')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('En fazla 8 ekran görüntüsü eklenebilir');
+  });
+
+  it('Kontrol Et ve Bulgu Kaydı adımlarında yapıştırma paketi değiştirmez; nereye ekleneceği söylenir', async () => {
+    const { bridge } = makeBridge();
+    const bundle = createSampleEvidenceBundle();
+    render(<AppShell bridge={bridge} initialBundle={bundle} />);
+    for (const name of [/^Kontrol Et/, /Bulgu kaydını hazırla/]) {
+      await userEvent.click(screen.getAllByRole('button', { name }).at(-1)!);
+      const heading = screen.getByRole('heading', { level: 1 }).textContent;
+      pasteOn(document.body, `curl 'https://api.shop.test/v1/yeni' -H 'Accept: application/json'`);
+      await flush();
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(heading);
+      expect(screen.getByText('Kanıt eklemek için ilk adıma dön')).toBeInTheDocument();
+    }
+  });
+
+  it('Yeni kayıt onayı açıkken yapıştırma yok sayılır', async () => {
+    const { bridge } = makeBridge();
+    render(<AppShell bridge={bridge} initialBundle={createSampleEvidenceBundle()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Yeni kayıt' }));
+    pasteOn(window, `curl 'https://api.shop.test/v1/yeni' -X POST`);
+    await flush();
+    await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.queryByText(/^\d+ ek dosya$/)).toBeNull();
   });
 
   it('boş dosya sessizce yutulmaz: adıyla birlikte uyarı verilir', async () => {

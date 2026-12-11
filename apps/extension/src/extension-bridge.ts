@@ -380,6 +380,10 @@ export function createExtensionHostBridge(): HostBridge {
       }
     },
 
+    async saveSessionApiKey(target: LlmConnectionTarget, apiKey: string): Promise<void> {
+      await sendJiraRpc<boolean>({ type: 'LLM_SAVE_KEY', target, apiKey });
+    },
+
     async clearSessionApiKey(): Promise<void> {
       await sendJiraRpc<boolean>({ type: 'LLM_CLEAR_KEY' });
     },
@@ -390,7 +394,7 @@ export function createExtensionHostBridge(): HostBridge {
           ok: false,
           kind: 'config',
           code: 'LLM_KEY_REQUIRED',
-          message: "Bu AI bağlantısı için Ayarlar'dan API anahtarını doğrulayın.",
+          message: "Bu AI bağlantısı için Ayarlar'dan API anahtarını ekle.",
           latencyMs: 0,
         };
       }
@@ -569,6 +573,12 @@ export function createExtensionHostBridge(): HostBridge {
       } catch {
         return EMPTY_SNAPSHOT;
       }
+    },
+
+    async discardSession(): Promise<LiveSessionSnapshot> {
+      const snapshot = await sendRuntimeMessage<LiveSessionSnapshot | undefined>({ type: 'DISCARD_SESSION' });
+      if (!snapshot) throw new Error('Kayıt silinemedi.');
+      return snapshot;
     },
 
     async getLiveNetwork(startedAt: string): Promise<LiveNetworkSnapshot | null> {

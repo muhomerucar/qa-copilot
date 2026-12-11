@@ -58,7 +58,18 @@ export function useLiveSession({
     noiseFilteredCount: 0,
     screenshotsCount: 0,
   });
-  const [liveScreenshots, setLiveScreenshots] = useState<EvidenceFile[]>([]);
+  const [liveScreenshots, setLiveScreenshotsState] = useState<EvidenceFile[]>([]);
+  const liveScreenshotsRef = useRef<EvidenceFile[]>([]);
+  function setLiveScreenshots(next: EvidenceFile[]) {
+    liveScreenshotsRef.current = next;
+    setLiveScreenshotsState(next);
+  }
+  function addLiveScreenshot(file: EvidenceFile) {
+    const shots = liveScreenshotsRef.current;
+    if (shots.some((f) => f.id === file.id) || shots.length >= MAX_BUNDLE_SCREENSHOTS) return;
+    setLiveScreenshots([...shots, file]);
+    notify(`Ekran görüntüsü eklendi (${shots.length + 1}/${MAX_BUNDLE_SCREENSHOTS})`);
+  }
   const [capturingLive, setCapturingLive] = useState(false);
   const bundleRef = useRef<EvidenceBundle | null>(bundle);
   bundleRef.current = bundle;
@@ -224,12 +235,7 @@ export function useLiveSession({
         }
         return;
       }
-      setLiveScreenshots((prev) => {
-        if (prev.some((f) => f.id === file.id) || prev.length >= MAX_BUNDLE_SCREENSHOTS) return prev;
-        const next = [...prev, file];
-        notify(`Ekran görüntüsü eklendi (${next.length}/${MAX_BUNDLE_SCREENSHOTS})`);
-        return next;
-      });
+      addLiveScreenshot(file);
     });
     return () => {
       unsubSession?.();
@@ -328,6 +334,22 @@ export function useLiveSession({
     }
   }
 
+  /** "Kaydı sil": toplananlar incelemeye alınmadan atılır. */
+  async function handleDiscardLiveSession() {
+    if (!bridge.discardSession || stoppingRef.current) return;
+    stoppingRef.current = true;
+    setInlineAlert(null);
+    try {
+      setLiveSession(await bridge.discardSession());
+      setLiveScreenshots([]);
+      notify('Kayıt silindi');
+    } catch {
+      setInlineAlert({ text: 'Kayıt silinemedi; tekrar dene.', tone: 'warn' });
+    } finally {
+      stoppingRef.current = false;
+    }
+  }
+
   async function handleCaptureLiveScreenshot() {
     if (!bridge.captureScreenshot) return;
     if (liveScreenshots.length >= MAX_BUNDLE_SCREENSHOTS) {
@@ -355,12 +377,7 @@ export function useLiveSession({
       }
       const capturedFile = res.file;
       lastAppliedShotIdRef.current = capturedFile.id;
-      setLiveScreenshots((prev) => {
-        if (prev.some((f) => f.id === capturedFile.id)) return prev;
-        const next = [...prev, capturedFile];
-        notify(`Ekran görüntüsü eklendi (${next.length}/${MAX_BUNDLE_SCREENSHOTS})`);
-        return next;
-      });
+      addLiveScreenshot(capturedFile);
     } catch {
       notify('Ekran görüntüsü alınamadı; tekrar dene');
     } finally {
@@ -380,7 +397,7 @@ export function useLiveSession({
         // yerel listeden yine de çıkar
       }
     }
-    setLiveScreenshots((prev) => prev.filter((f) => f.id !== id));
+    setLiveScreenshots(liveScreenshotsRef.current.filter((f) => f.id !== id));
     notify('Ekran görüntüsü kaldırıldı');
   }
 
@@ -409,7 +426,6 @@ export function useLiveSession({
             ? { actionLabel: 'Site izni ver', onAction: () => void handleRequestSitePermission() }
             : {}),
         });
-        notify(msg);
         return;
       }
       const capturedFile = res.file;
@@ -462,7 +478,8 @@ export function useLiveSession({
     lastSavedReview.current = null;
     lastAppliedCaptureIdRef.current = null;
     lastAppliedShotIdRef.current = null;
-    setLiveScreenshots([]);
+    // Süren kaydın kareleri silinen pakete değil kayda aittir
+    if (!liveSession.recording) setLiveScreenshots([]);
   }
 
   return {
@@ -471,6 +488,7 @@ export function useLiveSession({
     capturingLive,
     handleStartLiveSession,
     handleStopLiveSession,
+    handleDiscardLiveSession,
     handleRequestSitePermission,
     handleCaptureLiveScreenshot,
     handleRemoveLiveScreenshot,

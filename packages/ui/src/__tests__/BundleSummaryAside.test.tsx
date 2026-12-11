@@ -13,6 +13,7 @@ function renderAside(over: Partial<BundleSummaryAsideProps> = {}) {
     step: 3,
     privacyReview: 'done',
     selectedCount: 4,
+    categoryCount: 6,
     activeErrorCount: 2,
     totalRedactions: 4,
     screenshotCount: 1,
@@ -30,6 +31,7 @@ describe('BundleSummaryAside — ürün vaadi vitrini ve başarı anı', () => {
       step: 1,
       privacyReview: 'pending',
       selectedCount: 4,
+      categoryCount: 6,
       activeErrorCount: 2,
       totalRedactions: 4,
       screenshotCount: 1,
@@ -45,7 +47,7 @@ describe('BundleSummaryAside — ürün vaadi vitrini ve başarı anı', () => {
     expect(aside.getByText('3', { selector: '.qc-summary-figure' })).toHaveClass('qc-bump');
     // Sayı ayrı öğede oynar; satır yine bütün okunur
     const row = (text: string) => aside.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === text);
-    expect(row('3/4 kategori')).toBeInTheDocument();
+    expect(row('3/6 kategori')).toBeInTheDocument();
     expect(row('2 alan')).toBeInTheDocument();
     expect(document.querySelectorAll('.qc-bump')).toHaveLength(3);
 

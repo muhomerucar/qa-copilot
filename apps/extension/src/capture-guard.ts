@@ -498,6 +498,8 @@ export interface ExtensionSessionData {
   networkErrors: NetworkError[];
   networkRequests: NetworkRequest[];
   networkCapture?: NetworkCaptureScope | undefined;
+  /** Testçi ağ ayrıntısını istedi; kapsam ilk http(s) adreste kurulur (kayıt boş sekmede başlayabilir). */
+  networkDetailsRequested?: boolean;
   networkRevision?: number | undefined;
   selectedNetworkRequestIds?: string[] | undefined;
   consoleErrors: ConsoleError[];

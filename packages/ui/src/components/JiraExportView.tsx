@@ -253,6 +253,14 @@ export function JiraExportView({
   const [hasPat, setHasPat] = useState(false);
   const [meta, setMeta] = useState<{ scope: string; value: JiraCreateMetaSnapshot }>();
   const metaRun = useRef(0);
+  // Ekran açıkken hata satır içinde okunur; testçi başka ekrandaysa tek haber bildirimdir
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [loadingMeta, setLoadingMeta] = useState(false);
   const [metaNotice, setMetaNotice] = useState<string | null>(null);
 
@@ -571,7 +579,6 @@ export function JiraExportView({
       const msg = 'Panoya kopyalanamadı; aşağıdaki önizlemeden metni elle kopyalayabilirsin.';
       setSubmitError(msg);
       setShowWikiPreview(true);
-      onNotify(msg);
     }
   }
 
@@ -582,13 +589,11 @@ export function JiraExportView({
     if (missingCloudEmail) {
       const msg = 'Jira Cloud bağlantısı için Ayarlar bölümünden e-posta adresi girilmelidir.';
       setSubmitError(msg);
-      onNotify(msg);
       return;
     }
     if (!projectReady) {
       const msg = 'Önce kaydın açılacağı Jira projesini seç.';
       setSubmitError(msg);
-      onNotify(msg);
       document.getElementById('jira-project-input')?.focus();
       return;
     }
@@ -742,8 +747,8 @@ export function JiraExportView({
           res.fieldErrors && Object.keys(res.fieldErrors).length > 0
             ? describeJiraFieldErrors(res.fieldErrors, labels)
             : (res.errorMessage ?? 'Jira aktarımı başarısız oldu.');
-        setSubmitError(msg);
-        onNotify(msg);
+        if (mountedRef.current) setSubmitError(msg);
+        else onNotify(msg);
       }
     } catch {
       transfers.set(transferKey, { ...active, submitting: false, result: unconfirmedResult(), attachments: [], links: [] });
@@ -993,8 +998,13 @@ export function JiraExportView({
                 id="jira-title"
                 className="qc-input"
                 value={titleInput}
+                maxLength={JIRA_SUMMARY_MAX}
                 aria-describedby="jira-title-meta"
                 onChange={(e) => onTitleChange(e.target.value)}
+                // Boş başlık raporda otomatik metne döner; kutu da aynısını göstersin (görünen = giden)
+                onBlur={(e) => {
+                  if (e.currentTarget.value.trim() === '') onTitleReset?.();
+                }}
               />
             </div>
           )}
@@ -1058,7 +1068,7 @@ export function JiraExportView({
                       ? 'Projeler Jira’dan okunuyor…'
                       : knownProject
                         ? matchedByNameOnly
-                          ? `${knownProject.key} · ${knownProject.name}`
+                          ? `${knownProject.key} (${knownProject.name})`
                           : knownProject.name
                         : verifyKeyError
                           ? verifyKeyError

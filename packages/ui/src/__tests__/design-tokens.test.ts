@@ -90,6 +90,27 @@ describe('satır içi stil (çıta): sayı yalnızca azalabilir', () => {
   });
 });
 
+describe('sınıf adları: kullanılan her qc- sınıfının stili vardır', () => {
+  const webCss = readFileSync(join(SRC, '../../../apps/web/src/network-inspector.css'), 'utf-8');
+  const defined = new Set([...(uiCss + webCss).matchAll(/\.(qc-[\w-]+)/g)].map((m) => m[1]));
+  /** className değerindeki sınıflar; `qc-x${…}` gibi dinamik devamı olan ad da tam sınıftır (boşlukla devam eder). */
+  const classNames = (src: string) =>
+    [...src.matchAll(/className=(?:"([^"]*)"|\{([^\n]*))/g)].flatMap((m) => [...(m[1] ?? m[2]!).matchAll(/qc-[\w-]+/g)].map((c) => c[0]));
+
+  it('bileşenlerde stili olmayan sınıf yok', () => {
+    const bad = components.flatMap((f) => classNames(read(f)).filter((c) => !defined.has(c)).map((c) => `${f}: ${c}`));
+    expect(bad).toEqual([]);
+  });
+
+  it('taramanın kendisi: düz, şablonlu ve koşullu sınıf adlarını okur', () => {
+    expect(classNames('<a className="qc-a qc-b" />')).toEqual(['qc-a', 'qc-b']);
+    expect(classNames("<a className={`qc-c${on ? ' qc-d' : ''}`} />")).toEqual(['qc-c', 'qc-d']);
+    expect(classNames("<a className={on ? 'qc-e' : undefined} />")).toEqual(['qc-e']);
+    expect(defined.has('qc-btn')).toBe(true);
+    expect(defined.has('qc-olmayan')).toBe(false);
+  });
+});
+
 describe('renk disiplini (AGENTS.md §4.2): sabit hex/rgb yalnızca tokens.css içinde', () => {
   it('ui.css sabit renk içermez', () => {
     const bad = lines(uiCss).filter(({ text }) => /#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d/.test(text));

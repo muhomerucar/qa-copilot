@@ -269,7 +269,7 @@ test.describe('Bulgu kaydı ekranı: hizalama ve ölçek (320–1280px)', () => 
       await expect(page.getByRole('region', { name: 'Kopyalanacak metin' })).toContainText('# [WEB]');
 
       // Kanıt kartından görsel gizleme açılır ve Escape ile kapanır (odak yönetimi BlurModal testlerinde)
-      await page.getByRole('button', { name: 'Gizle veya vurgula' }).click();
+      await page.getByRole('button', { name: 'Görseli düzenle' }).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -964,6 +964,27 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test.describe('Başlık simgesi metne yapışmaz (320px, 1280px)', () => {
   for (const width of [320, 1280]) {
+    test(`${width}px: Beklenen ve Gerçekleşen kutusu metne göre büyür, kısa metinde küçük kalır`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Örnek vakayla dene' }).click();
+      await page.getByRole('navigation', { name: 'Bulgu kaydı adımları' }).getByRole('button', { name: /Bulgu Kaydı/ }).click();
+      const box = page.locator('#draft-actual');
+      const size = () => box.evaluate((el) => ({ shown: el.clientHeight, text: el.scrollHeight }));
+      for (const id of ['#draft-expected', '#draft-actual']) {
+        const { shown, text } = await page.locator(id).evaluate((el) => ({ shown: el.clientHeight, text: el.scrollHeight }));
+        expect(text, `${id} ilk metin`).toBeLessThanOrEqual(shown);
+      }
+      await box.fill('Sepete dönünce kupon satırı kayboluyor ve toplam tutar eski haliyle kalıyor. '.repeat(5));
+      const long = await size();
+      expect(long.text).toBeLessThanOrEqual(long.shown);
+      await box.fill('x'.repeat(2000).replace(/(.{20})/g, '$1 '));
+      expect(await box.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(541);
+      await box.fill('Kısa');
+      expect((await size()).shown).toBeLessThan(long.shown + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    });
+
     test(`${width}px: Beklenen / Gerçekleşen simgesi ile metin arasında ≥ 4px boşluk, aynı dikey eksen`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/');
@@ -1011,6 +1032,8 @@ test.describe('Başlık simgesi metne yapışmaz (320px, 1280px)', () => {
  * Güncelleme (9 Aralık 2026, kullanıcı geri bildirimi "temel alanlar açık, ayrıntılar başlığa katlansın"): Ön değerlendirme,
  * doğrulama noktaları, ortam, biçim/ton ve teknik özet katlanan bölüm oldu (tasarım §2.4) → ölçüm ~1501 px, çıta ≤ 1540 px.
  * Bölüm başlıkları eylem değil ad olduğu için düğme bütçesine girmez.
+ * Güncelleme (11 Aralık 2026, onaylı Dalga 3 "metne göre büyüyen kutular"): Gerçekleşen kutusu 72 px'te kırpılan metnin
+ * tamamını gösteriyor (144 px) → ölçüm ~1604 px, çıta ≤ 1620 px.
  */
 test.describe('Adım 3 odaklı düzen: yükseklik ve kontrol sayısı (420×900)', () => {
   test('kanıt bölümü kapalı açılır, sayfa çıtanın altında kalır, gizlilik uyarısı görünür kalır', async ({ page }) => {
@@ -1033,7 +1056,7 @@ test.describe('Adım 3 odaklı düzen: yükseklik ve kontrol sayısı (420×900)
       );
       return { height: document.scrollingElement!.scrollHeight, buttons: buttons.length };
     });
-    expect(m.height, 'Adım 3 sayfa yüksekliği (px)').toBeLessThanOrEqual(1540);
+    expect(m.height, 'Adım 3 sayfa yüksekliği (px)').toBeLessThanOrEqual(1620);
     expect(m.buttons, 'Adım 3 ana alandaki düğme sayısı').toBeLessThanOrEqual(6);
   });
 });

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 import { ArrowRight } from 'lucide-react';
 import {
   DEFAULT_CAPTURE_SETTINGS,
@@ -7,6 +7,7 @@ import {
   FINDING_REVIEW_AI_DRAFT_MAX_CHARS,
   FINDING_REVIEW_CHARTER_MAX,
   resolvePerformanceThresholds,
+  withoutHighlightLayer,
   type EvidenceBundle,
   type FindingCategory,
   type FindingReproductionEdits,
@@ -38,8 +39,7 @@ import { isJiraExportEnabled, type HostBridge, type LlmConnectionTarget, type Re
 import { llmPrefsFromTeamConfig } from './llm-prefs.js';
 import { isMacPlatform } from './platform.js';
 import { createSampleEvidenceBundle, generateSampleScreenshotDataUrl } from './sample-data.js';
-import { ScreenshotEditorModal } from './components/ScreenshotEditorModal.js';
-import { ExecutionEvidenceView } from './components/ExecutionEvidenceView.js';
+import { ExecutionEvidenceView, GuideModal, JiraExportView, preloadScreens, ScreenshotEditorModal, SettingsView } from './screens.js';
 import { ViewTabs, tabPanelProps } from './components/ViewTabs.js';
 import { BundleSummaryAside } from './components/BundleSummaryAside.js';
 import { AiAssistPanel } from './components/AiAssistPanel.js';
@@ -54,15 +54,14 @@ import { AppHeader } from './components/AppHeader.js';
 import { FlowFooter } from './components/FlowFooter.js';
 import { FlowStepper } from './components/FlowStepper.js';
 import { type CopyFormat, type EvidenceSelection, type FlowStep } from './flow-types.js';
-import { GuideModal } from './components/GuideModal.js';
 import { EvidenceCard } from './components/EvidenceCard.js';
 
 import { createJiraTransferStore } from './components/jira-transfers.js';
 import { SessionSummaryCardView } from './components/SessionSummaryCard.js';
-import { SettingsView, type ConnectionSettingsTarget } from './components/SettingsView.js';
+import type { ConnectionSettingsTarget } from './components/SettingsView.js';
 
 import { TimelineView } from './components/TimelineView.js';
-import { ConfirmNewRecordDialog } from './components/ConfirmNewRecordDialog.js';
+import { ConfirmDialog } from './components/ConfirmDialog.js';
 import { ShareSummary } from './components/ShareSummary.js';
 import { FieldMeta, prefilledClass } from './components/FieldMeta.js';
 import { fieldSource, maskedCountOf } from './field-state.js';
@@ -83,9 +82,6 @@ import { newEvidenceId } from './ingest.js';
 import { LiveNetworkInspector } from './components/LiveNetworkInspector.js';
 
 const NO_AI_CHANGES: ReadonlySet<DraftFieldKey> = new Set();
-const JiraExportView = lazy(async () => ({
-  default: (await import('./components/JiraExportView.js')).JiraExportView,
-}));
 
 export interface AppShellProps {
   bridge: HostBridge;
@@ -168,20 +164,24 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
    * AGENTS.md §2: kanıt paketi şemadan geçmeden state'e girmez (yakalama, dosya/pano ayrıştırma, eklenti olayı).
    * Geçersiz sonuç reddedilir, önceki paket korunur.
    */
+  const latestBundle = useRef(bundle);
   const setBundle = (update: SetStateAction<EvidenceBundle | null>) => {
-    setBundleUnchecked((prev) => {
-      const next = typeof update === 'function' ? update(prev) : update;
-      if (next === null || EvidenceBundleSchema.safeParse(next).success) return next;
+    // Güncelleme React'in çizim sırasına bırakılmaz: çağıran, sonucu (eklendi mi, sınır doldu mu) hemen okur.
+    const next = typeof update === 'function' ? update(latestBundle.current) : update;
+    if (next !== null && !EvidenceBundleSchema.safeParse(next).success) {
       window.setTimeout(() => {
         setInlineAlert({ text: 'Kanıt biçimi doğrulanamadı; pakete eklenmedi.', tone: 'danger' });
       }, 0);
-      return prev;
-    });
+      return;
+    }
+    latestBundle.current = next;
+    setBundleUnchecked(next);
   };
   const [step, setStep] = useState<FlowStep>(1);
   // Gizlilik kontrolünün (Adım 2) yapıldığı kapsamın parmak izi; konum (step) ile tamamlanma ayrı tutulur
   const [reviewedKey, setReviewedKey] = useState<string | null>(null);
   const [confirmNewRecord, setConfirmNewRecord] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   /** Kullanıcının başlattığı geçişte odak yeni sayfanın başlığına taşınır. */
   const focusPageHeading = useRef(false);
   /** Mührün (kontrol edilmiş kapsamla rapor hazır) en son oynatıldığı kapsam; aynı kapsam için bir kez oynar. */
@@ -216,7 +216,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
   const [customMissingInfo, setCustomMissingInfo] = useState<string | null>(null);
   const [reproductionEdits, setReproductionEdits] = useState<FindingReproductionEdits>({});
   /** AI/BYO-Chat taslağı, üretildiği kanıt kapsamının anahtarıyla birlikte (bkz. `aiScopeKey`). */
-  const [externalDraftEntry, setExternalDraftEntry] = useState<{ draft: BugDraft; scopeKey: string } | null>(null);
+  const [externalDraftEntry, setExternalDraftEntry] = useState<{ draft: BugDraft; scopeKey: string; tone: DraftTone } | null>(null);
   const [redactionCategoryFilter, setRedactionCategoryFilter] = useState<string | null>(null);
   const [showAllTimeline, setShowAllTimeline] = useState(false);
   /** Adım 3 odaklı düzen: kanıt kartı, zaman çizgisi ve oturum özeti tek satırın arkasında, varsayılan kapalı. */
@@ -333,9 +333,31 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     [teamPerformanceThresholds],
   );
   const performanceSelected = isPerformanceSelected(selected, bundle?.performance, performanceThresholds);
+  const redactionOptions = useMemo<RedactionOptions>(
+    () => ({
+      enableBuiltinTckn: prefs.enableTckn,
+      enableBuiltinIban: prefs.enableIban,
+      enableBuiltinCreditCard: prefs.enableCreditCard,
+      enableBuiltinJwt: prefs.enableJwt,
+      ...(teamConfig?.redaction
+        ? {
+            enableBuiltinEmail: teamConfig.redaction.enableBuiltinEmail,
+            enableBuiltinPhoneTr: teamConfig.redaction.enableBuiltinPhoneTr,
+            customRules: teamConfig.redaction.customRules,
+          }
+        : {}),
+    }),
+    [
+      prefs.enableTckn,
+      prefs.enableIban,
+      prefs.enableCreditCard,
+      prefs.enableJwt,
+      teamConfig?.redaction,
+    ],
+  );
   const currentScopeKey = useMemo(
-    () => (bundle ? reviewScopeKey(bundle, selected, performanceSelected) : ''),
-    [bundle, selected, performanceSelected],
+    () => (bundle ? reviewScopeKey(bundle, selected, performanceSelected, redactionOptions) : ''),
+    [bundle, selected, performanceSelected, redactionOptions],
   );
   const privacyReview = privacyReviewState(reviewedKey, currentScopeKey);
   /** Adım değişimi: Adım 2'den ileri çıkmak, o adım için yapılan kontrolü bu kapsamda tamamlar. */
@@ -357,6 +379,12 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     if (settingsEntry === 'jira' || settingsEntry === 'ai') focusPageHeading.current = true;
     setSettingsEntry(null);
   }
+
+  // Açılış bittikten sonra kalan ekranlar arka planda yüklenir: ilk tıklamada bekleme görünmez
+  useEffect(() => {
+    const timer = window.setTimeout(() => void preloadScreens(), 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Örnek vaka adımı değiştirmeden (1 → 1) ekranı değiştirir; başlık odağı paketin gelişinde de çalışır
   const hasBundle = bundle !== null;
@@ -388,11 +416,12 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     suspectedLayer: customLayer,
     ...(primaryNetworkErrorIndex !== undefined ? { primaryNetworkErrorIndex } : {}),
     ...(reviewedKey ? { reviewedKey } : {}),
+    ...(tone !== 'standard' ? { tone } : {}),
     ...(customSessionCharter !== null
       ? { sessionCharterTitle: customSessionCharter.slice(0, FINDING_REVIEW_CHARTER_MAX) }
       : {}),
     ...(persistedAiDraft ? { aiDraft: persistedAiDraft } : {}),
-  } : null, [bundleId, step, selected, customTitle, customCategory, customSeverity, customLayer, customExpected, customActual, customTriageReasoning, customMissingInfo, reproductionEdits, primaryNetworkErrorIndex, reviewedKey, customSessionCharter, persistedAiDraft]);
+  } : null, [bundleId, step, selected, customTitle, customCategory, customSeverity, customLayer, customExpected, customActual, customTriageReasoning, customMissingInfo, reproductionEdits, primaryNetworkErrorIndex, reviewedKey, tone, customSessionCharter, persistedAiDraft]);
 
   // Canlı eklenti kayıt oturumu (yalnızca extension modunda aktiftir)
   const {
@@ -401,6 +430,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     capturingLive,
     handleStartLiveSession,
     handleStopLiveSession,
+    handleDiscardLiveSession,
     handleRequestSitePermission,
     handleCaptureLiveScreenshot,
     handleRemoveLiveScreenshot,
@@ -428,10 +458,14 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       setCustomMissingInfo(review.missingInformation ?? null);
       setReproductionEdits({ preconditions: review.preconditions, stepsToReproduce: review.stepsToReproduce });
       setCustomSessionCharter(review.sessionCharterTitle ?? null);
+      const restoredTone = review.tone ?? 'standard';
+      setTone(restoredTone);
       // Saklanan AI taslağı şemadan geçmeden ekrana girmez (AGENTS.md §2); kapsamı tutmazsa gösterilmez
       const aiDraft = review.aiDraft ? ModelBugDraftSchema.safeParse(review.aiDraft.draft) : null;
       setExternalDraftEntry(
-        aiDraft?.success && review.aiDraft ? { draft: aiDraft.data, scopeKey: review.aiDraft.scopeKey } : null,
+        aiDraft?.success && review.aiDraft
+          ? { draft: aiDraft.data, scopeKey: review.aiDraft.scopeKey, tone: restoredTone }
+          : null,
       );
       restoredReviewBundleRef.current = review.bundleId;
     },
@@ -459,30 +493,6 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     }, 2600);
   }
 
-  const redactionOptions = useMemo<RedactionOptions>(
-    () => ({
-      enableBuiltinTckn: prefs.enableTckn,
-      enableBuiltinIban: prefs.enableIban,
-      enableBuiltinCreditCard: prefs.enableCreditCard,
-      enableBuiltinJwt: prefs.enableJwt,
-      ...(teamConfig?.redaction
-        ? {
-            enableBuiltinEmail: teamConfig.redaction.enableBuiltinEmail,
-            enableBuiltinPhoneTr: teamConfig.redaction.enableBuiltinPhoneTr,
-            customRules: teamConfig.redaction.customRules,
-          }
-        : {}),
-    }),
-    [
-      prefs.enableTckn,
-      prefs.enableIban,
-      prefs.enableCreditCard,
-      prefs.enableJwt,
-      teamConfig?.redaction,
-    ],
-  );
-
-
   // Seçili kanıtlara göre filtrelenmiş paket
   const filteredBundle = useMemo<EvidenceBundle | null>(() => {
     if (!bundle) return null;
@@ -500,7 +510,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       consoleErrors: selected.errors ? bundle.consoleErrors : [],
       files: bundle.files.filter((f) =>
         f.kind === 'screenshot' ? selected.screenshot : selected.files && (!f.requiresExplicitSelection || explicitFileIds.has(f.id)),
-      ),
+      ).map(withoutHighlightLayer),
       ...(performance && performanceSelected
         ? { performance: { ...performance, ...(teamPerformanceThresholds ? { thresholds: teamPerformanceThresholds } : {}) } }
         : {}),
@@ -525,18 +535,19 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       aiScopeKey(redactionResult?.sanitized ?? null, {
         primaryNetworkErrorId,
         redactionOptions,
-        tone,
         sourceFiles: filteredBundle?.files,
       }),
-    [redactionResult, filteredBundle, primaryNetworkErrorId, redactionOptions, tone],
+    [redactionResult, filteredBundle, primaryNetworkErrorId, redactionOptions],
   );
   const aiScopeKeyRef = useRef(currentAiScopeKey);
   aiScopeKeyRef.current = currentAiScopeKey;
   const externalDraft =
     externalDraftEntry !== null && externalDraftEntry.scopeKey === currentAiScopeKey ? externalDraftEntry.draft : null;
-  const setExternalDraft = useCallback((next: BugDraft | null) => {
-    setExternalDraftEntry(next ? { draft: next, scopeKey: aiScopeKeyRef.current } : null);
+  const setExternalDraft = useCallback((next: BugDraft | null, draftTone: DraftTone = 'standard') => {
+    setExternalDraftEntry(next ? { draft: next, scopeKey: aiScopeKeyRef.current, tone: draftTone } : null);
   }, []);
+  /** Görünen AI taslağı başka bir tonla yazıldı: taslak korunur, seçilen ton sonraki istekte uygulanır. */
+  const toneAwaitsAi = externalDraft !== null && externalDraftEntry?.tone !== tone;
 
   // Adım 1 hata inceleyicisi asla ham (maskelenmemiş) veri göstermez veya panoya kopyalamaz
   const step1MaskedErrors = useMemo(() => {
@@ -564,6 +575,13 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       ...bundle, steps: [], networkErrors: [], consoleErrors: [], files: [], userNote: undefined,
     }, redactionOptions);
     return (sanitized.networkRequests ?? []).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  }, [bundle, expanded, redactionOptions]);
+
+  const step1MaskedPerformance = useMemo(() => {
+    if (!bundle?.performance || expanded !== 'performance') return undefined;
+    return redactEvidenceBundle({
+      ...bundle, steps: [], networkErrors: [], networkRequests: [], consoleErrors: [], files: [], userNote: undefined,
+    }, redactionOptions).sanitized.performance;
   }, [bundle, expanded, redactionOptions]);
 
   // Araç-agnostik bulgu kaydı (deterministik veya BYO-Chat doğrulamalı)
@@ -712,11 +730,13 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
   /** AI'nın son yanıtta değiştirdiği alanın kutusu bir kez vurgulanır (rozet ve bildirim kalıcı bilgiyi taşır). */
   const aiMark = (key: DraftFieldKey): string | undefined => (aiChangedFields.has(key) ? 'is-ai-changed' : undefined);
 
-  function toggleEvidenceItem(key: 'networkRequestIds' | 'explicitFileIds', id: string, checked: boolean) {
+  function toggleEvidenceItem(key: 'networkRequestIds' | 'explicitFileIds', items: string[], checked: boolean) {
     setSelected((current) => {
       const ids = new Set(current[key]);
-      if (checked) ids.add(id);
-      else ids.delete(id);
+      for (const id of items) {
+        if (checked) ids.add(id);
+        else ids.delete(id);
+      }
       return { ...current, [key]: [...ids] };
     });
   }
@@ -738,7 +758,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     [bundle],
   );
 
-  const { handleIngestFiles, ingestTextContent } = useEvidenceIngest({
+  const { handleIngestFiles, ingestTextContent, draggingFile } = useEvidenceIngest({
     setBundle,
     setSelected,
     setInlineAlert,
@@ -746,7 +766,12 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     notify,
     teamConfig,
     // Diğer ekran ve diyaloglardaki yapıştırma yeni kanıt olarak yakalanmaz.
-    pasteBlocked: showSettings || showJiraExportView || showExecutionView || blurTargetId !== null || showGuide || showReproductionEditor,
+    pasteBlocked: showSettings || showJiraExportView || showExecutionView || blurTargetId !== null || showGuide || showReproductionEditor || confirmNewRecord || confirmDiscard,
+    dropAnywhere: bundle !== null && step === 1,
+    pasteBlockedReason:
+      bundle === null
+        ? bridge.mode === 'extension' && liveSession.recording ? 'Kayıt sürüyor; dosyayı bulguyu incelerken ekle' : null
+        : step !== 1 ? 'Kanıt eklemek için ilk adıma dön' : null,
   });
 
   const {
@@ -862,7 +887,6 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     } else {
       const msg = 'Panoya kopyalanamadı; metni seçip elle kopyalayabilirsin.';
       setInlineAlert({ text: msg, tone: 'warn' });
-      notify(msg);
     }
   }
 
@@ -963,16 +987,17 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     }));
   }
 
-  const selectedCount = [
-    selected.screenshot && screenshotFiles.length > 0,
-    selected.errors && Boolean(bundle && (bundle.networkErrors.length > 0 || bundle.consoleErrors.length > 0)),
-    Boolean(filteredBundle?.networkRequests?.length),
-    selected.steps && Boolean(bundle && bundle.steps.length > 0),
-    selected.files && Boolean(bundle),
-    performanceSelected,
-  ].filter(Boolean).length;
-
   const activeErrorCount = (bundle?.networkErrors.length ?? 0) + (bundle?.consoleErrors.length ?? 0);
+  // Pakette bulunan kanıt kategorileri ve seçili olup olmadıkları: pay ve payda aynı listeden sayılır
+  const categories = [
+    ...(screenshotFiles.length > 0 ? [selected.screenshot] : []),
+    ...(activeErrorCount > 0 ? [selected.errors] : []),
+    ...(bundle?.networkRequests?.length ? [Boolean(filteredBundle?.networkRequests?.length)] : []),
+    ...(bundle?.steps.length ? [selected.steps] : []),
+    ...(bundle?.performance ? [performanceSelected] : []),
+    ...(bundle ? [selected.files] : []),
+  ];
+  const selectedCount = categories.filter(Boolean).length;
   const totalRedactions = redactionResult?.report.totalRedactions ?? 0;
   const pasteShortcut = isMacPlatform() ? '⌘V' : 'Ctrl+V';
 
@@ -1039,11 +1064,27 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
       )}
 
       {confirmNewRecord && (
-        <ConfirmNewRecordDialog
+        <ConfirmDialog
+          title="Yeni kayıt başlatılsın mı?"
+          description="Mevcut paket, ekran görüntüleri ve hazırlanan taslak bu cihazdan silinir. Bu işlem geri alınamaz."
+          confirmLabel="Sil ve yeni kayıt"
           onCancel={() => setConfirmNewRecord(false)}
           onConfirm={() => {
             setConfirmNewRecord(false);
             handleNewRecord();
+          }}
+        />
+      )}
+
+      {confirmDiscard && liveSession.recording && (
+        <ConfirmDialog
+          title="Kayıt silinsin mi?"
+          description="Toplanan adımlar, hatalar ve ekran görüntüleri silinir. Bu işlem geri alınamaz."
+          confirmLabel="Kaydı sil"
+          onCancel={() => setConfirmDiscard(false)}
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            void handleDiscardLiveSession();
           }}
         />
       )}
@@ -1110,35 +1151,33 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             onRemoveDetailOrigin={detailOrigins ? (origin) => void detailOrigins.remove(origin) : undefined}
           />
         ) : showJiraExportView && redactionResult && draft ? (
-          <Suspense fallback={<p role="status">Jira aktarımı yükleniyor…</p>}>
-            <JiraExportView
-              bridge={bridge}
-              prefs={prefs}
-              sanitizedBundle={redactionResult.sanitized}
-              redactionReport={redactionResult.report}
-              redactionOptions={redactionOptions}
-              draft={draft}
-              projects={teamConfig?.jira?.projects}
-              jiraUser={jiraUser}
-              transferStore={jiraTransfers}
-              titleInput={customTitle ?? draft.title}
-              titleEdited={customTitle !== null}
-              titleFromAi={externalDraft !== null}
-              titleMaskedCount={customTitle === null ? 0 : maskedCountOf(customTitle, redactionOptions)}
-              onTitleChange={setCustomTitle}
-              onTitleReset={() => setCustomTitle(null)}
-              onRememberJiraTarget={(jiraProjectKey, jiraIssueType) =>
-                setPrefs((prev) => ({ ...prev, jiraProjectKey, jiraIssueType }))
-              }
-              onBack={() => {
-                focusPageHeading.current = true;
-                setShowJiraExportView(false);
-              }}
-              onStartNew={() => setConfirmNewRecord(true)}
-              onOpenSettings={() => setSettingsEntry('jira')}
-              onNotify={notify}
-            />
-          </Suspense>
+          <JiraExportView
+            bridge={bridge}
+            prefs={prefs}
+            sanitizedBundle={redactionResult.sanitized}
+            redactionReport={redactionResult.report}
+            redactionOptions={redactionOptions}
+            draft={draft}
+            projects={teamConfig?.jira?.projects}
+            jiraUser={jiraUser}
+            transferStore={jiraTransfers}
+            titleInput={customTitle ?? draft.title}
+            titleEdited={customTitle !== null}
+            titleFromAi={externalDraft !== null}
+            titleMaskedCount={customTitle === null ? 0 : maskedCountOf(customTitle, redactionOptions)}
+            onTitleChange={setCustomTitle}
+            onTitleReset={() => setCustomTitle(null)}
+            onRememberJiraTarget={(jiraProjectKey, jiraIssueType) =>
+              setPrefs((prev) => ({ ...prev, jiraProjectKey, jiraIssueType }))
+            }
+            onBack={() => {
+              focusPageHeading.current = true;
+              setShowJiraExportView(false);
+            }}
+            onStartNew={() => setConfirmNewRecord(true)}
+            onOpenSettings={() => setSettingsEntry('jira')}
+            onNotify={notify}
+          />
         ) : !bundle ? (
           /* İLK AÇILIŞ (420px tek kolon / 1280px iki kolon) */
           <OnboardingView
@@ -1157,6 +1196,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             onRemoveScreenshot={handleRemoveLiveScreenshot}
             onCaptureBug={handleCaptureLiveBug}
             onStopLive={handleStopLiveSession}
+            onDiscardLive={bridge.discardSession ? () => setConfirmDiscard(true) : undefined}
             onStartLive={handleStartLiveSession}
             networkDetails={prefs.recordNetworkDetails}
             onNetworkDetailsChange={(next) => setPrefs((prev) => ({ ...prev, recordNetworkDetails: next }))}
@@ -1175,6 +1215,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
               {/* -------------------- ADIM 1: YAKALA -------------------- */}
               {step === 1 && (
                 <CaptureStep
+                  draggingFile={draggingFile}
                   bundle={bundle}
                   selected={selected}
                   onSelectedChange={setSelected}
@@ -1185,10 +1226,11 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                   activeErrorCount={activeErrorCount}
                   maskedErrors={step1MaskedErrors}
                   maskedRequests={step1MaskedRequests}
+                  maskedPerformance={step1MaskedPerformance}
                   selectedRequestCount={filteredBundle?.networkRequests?.length ?? 0}
-                  onNetworkRequestToggle={(id, checked) => toggleEvidenceItem('networkRequestIds', id, checked)}
+                  onNetworkRequestToggle={(ids, checked) => toggleEvidenceItem('networkRequestIds', ids, checked)}
                   detailOrigins={detailOrigins}
-                  onExplicitFileToggle={(id, checked) => toggleEvidenceItem('explicitFileIds', id, checked)}
+                  onExplicitFileToggle={(id, checked) => toggleEvidenceItem('explicitFileIds', [id], checked)}
                   splitNetworkDetails={splitNetworkDetails}
                   primaryNetworkErrorIndex={primaryNetworkErrorIndex}
                   onPrimaryNetworkErrorChange={setPrimaryNetworkErrorIndex}
@@ -1449,6 +1491,9 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                                   ))}
                                 </div>
                               </div>
+                              <div role="status">
+                                {toneAwaitsAi && <p className="qc-row-meta qc-m-0">Yeni ton sonraki AI taslağında uygulanır.</p>}
+                              </div>
                               <div>
                                 <button
                                   type="button"
@@ -1591,6 +1636,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
               step={step}
               privacyReview={privacyReview}
               selectedCount={selectedCount}
+              categoryCount={categories.length}
               activeErrorCount={activeErrorCount}
               totalRedactions={totalRedactions}
               screenshotCount={screenshotFiles.length}
@@ -1612,6 +1658,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                 transferStore={jiraTransfers}
                 active={showExecutionView}
                 onOpenSettings={() => setSettingsEntry('jira')}
+                onBackToFinding={() => setWorkView('finding')}
               />
             )}
           </div>
@@ -1641,12 +1688,25 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             files: prev.files.map((file) => file.id === updated.id ? updated : file),
           } : prev)}
           onClose={() => setBlurTargetId(null)}
+          onLoadError={() => {
+            setBlurTargetId(null);
+            notify('Görsel düzenleyici açılamadı; tekrar dene');
+          }}
           notify={notify}
         />
       )}
 
       {/* KULLANIM KILAVUZU MODALI */}
-      {showGuide && <GuideModal mode={bridge.mode} onClose={() => setShowGuide(false)} />}
+      {showGuide && (
+        <GuideModal
+          mode={bridge.mode}
+          onClose={() => setShowGuide(false)}
+          onLoadError={() => {
+            setShowGuide(false);
+            notify('Kullanım kılavuzu açılamadı; tekrar dene');
+          }}
+        />
+      )}
 
       {showReproductionEditor && draft && (
         <ReproductionDialog

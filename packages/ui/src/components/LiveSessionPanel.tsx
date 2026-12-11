@@ -23,6 +23,8 @@ export interface LiveSessionPanelProps {
   /** Biriken ekran görüntüleri, adımlar ve hatalarla Adım 1'e (incelemeye) geçer. */
   onCapture: () => void;
   onStop: () => void;
+  /** Kaydı incelemeye almadan siler (onayı üst bileşen sorar); verilmezse düğme görünmez. */
+  onDiscard?: (() => void) | undefined;
   /** Seçili servisleri izleme açıksa listedeki adres sayısı; 0/undefined: tüm servisler izlenir. */
   trackedCount?: number | undefined;
   /** Kayıtlı sekme arka plandayken "Sekmeye dön" eylemi; verilmezse yalnızca ipucu görünür. */
@@ -47,6 +49,7 @@ export function LiveSessionPanel({
   onRemoveScreenshot,
   onCapture,
   onStop,
+  onDiscard,
   onFocusTab,
   onRequestSitePermission,
   trackedCount = 0,
@@ -131,7 +134,7 @@ export function LiveSessionPanel({
           {(trackedCount > 0 || untracked > 0) && (
             <span className="qc-row-meta">
               {trackedCount > 0 ? `${trackedCount} servis izleniyor` : 'Tüm servisler izleniyor'}
-              {untracked > 0 ? ` · ${untracked} hata izleme dışında kaldı` : ''}
+              {untracked > 0 ? `, ${untracked} hata izleme dışında kaldı` : ''}
             </span>
           )}
         </div>
@@ -223,6 +226,11 @@ export function LiveSessionPanel({
           <span>Durdur</span>
         </button>
       </div>
+      {onDiscard && (
+        <button type="button" className="qc-link-btn" disabled={capturing} onClick={onDiscard}>
+          Kaydı sil
+        </button>
+      )}
 
       {networkInspector}
       <p className="qc-live-note">

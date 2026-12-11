@@ -95,7 +95,7 @@ test.describe('AI taslağı adım geçişlerinde korunur', () => {
   test('görselde alan gizlenince kapsam değişir, eski AI taslağı gösterilmez', async ({ page }) => {
     await openStep3WithAiDraft(page);
     await stepNav(page, /Yakala/);
-    await page.getByRole('button', { name: 'Gizle veya vurgula' }).click();
+    await page.getByRole('button', { name: 'Görseli düzenle' }).click();
     const dialog = page.getByRole('dialog', { name: 'Görseli düzenle' });
     const canvas = dialog.locator('canvas');
     await expect(canvas).toBeVisible();

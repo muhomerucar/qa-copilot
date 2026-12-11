@@ -56,6 +56,15 @@ describe('PerformanceRow — Yakala adımındaki kanıt satırı', () => {
     for (const badge of badges) expect(badge).toHaveClass('is-danger');
   });
 
+  it('birden çok yavaş istek varsa hepsi derecesiyle listelenir', async () => {
+    const perf = { ...slow, slowRequests: [...slow.slowRequests, { ...slow.slowRequests[0]!, id: 'r2', method: 'GET', url: 'https://shop.test/api/sepet', durationMs: 2500 }] };
+    render(<PerformanceRow {...props} perf={perf} selected onSelectedChange={vi.fn()} expanded onExpandedChange={vi.fn()} />);
+    await userEvent.click(screen.getByText('Yavaş istekler (2)'));
+    const list = screen.getByRole('list', { name: 'Yavaş istekler' });
+    expect(list).toHaveTextContent('GET https://shop.test/api/sepet 2,5 sn');
+    expect(list.querySelectorAll('li')).toHaveLength(2);
+  });
+
   it('eşiği aşan yoksa sakin dille söyler; işaret testçinin seçimini değiştirir', async () => {
     const onSelectedChange = vi.fn();
     render(<PerformanceRow {...props} perf={calm} selected={false} onSelectedChange={onSelectedChange} expanded={false} onExpandedChange={vi.fn()} />);

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { captureShortcutAriaLabel, captureShortcutLabel, isMacPlatform } from '../platform.js';
 
@@ -9,6 +9,19 @@ export interface GuideModalProps {
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function GuideSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section className="qc-subbox" aria-labelledby={id}>
+      <h3 id={id} style={{ margin: '0 0 6px', fontSize: 'var(--fs-sm)', fontWeight: 650 }}>
+        {title}
+      </h3>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-secondary)', fontSize: 'var(--fs-xs)' }}>
+        {children}
+      </div>
+    </section>
+  );
+}
 
 /**
  * Uygulama içi erişilebilir Hızlı Kullanım kılavuzu (WCAG 2.1 AA).
@@ -145,23 +158,16 @@ export function GuideModal({ mode, onClose }: GuideModalProps) {
             </ol>
           </section>
 
-          <section className="qc-subbox" aria-labelledby="guide-capture-heading">
-            <h3
-              id="guide-capture-heading"
-              style={{ margin: '0 0 6px', fontSize: 'var(--fs-sm)', fontWeight: 650 }}
-            >
-              Kanıt ekleme ve kısayollar
-            </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-secondary)', fontSize: 'var(--fs-xs)' }}>
+          <GuideSection id="guide-capture-heading" title="Kanıt ekleme ve kısayollar">
               {mode === 'extension' && (
                 <p className="qc-m-0">
-                  <strong className="qc-text-1">Canlı web kaydı:</strong> Aktif sekmede Kaydı
-                  Başlat ile adımlar, ağ ve konsol hataları kaydedilir.{' '}
+                  <strong className="qc-text-1">Canlı web kaydı:</strong> Aktif sekmede <strong>Kaydı başlat</strong> ile adımlar, ağ ve konsol hataları kaydedilir.{' '}
                   <kbd className="qc-kbd qc-kbd-quiet" aria-label={captureShortcutAria || undefined}>
                     {captureShortcut}
                   </kbd>{' '}
-                  veya Ekran görüntüsü ekle ile birden fazla kare topla, hazır olunca Bulguyu incele&apos;ye bas;
-                  başka sekmeye geçersen Sekmeye dön ile geri dön.
+                  veya <strong>Ekran görüntüsü ekle</strong> ile birden fazla kare topla, hazır olunca <strong>Bulguyu incele</strong>&apos;ye bas;
+                  başka sekmeye geçersen <strong>Sekmeye dön</strong> ile geri dön.
+                  Yanlış kaydı <strong>Kaydı sil</strong> ile at.
                 </p>
               )}
               <p className="qc-m-0">
@@ -169,37 +175,48 @@ export function GuideModal({ mode, onClose }: GuideModalProps) {
                 (PNG/JPEG/WebP), ağ kaydı (.har), cURL, Android Logcat veya iOS çökme kaydını sürükleyip bırak ya da{' '}
                 <kbd className="qc-kbd qc-kbd-quiet">{pasteShortcut}</kbd> ile yapıştır.
               </p>
-            </div>
-          </section>
+          </GuideSection>
 
-          <section className="qc-subbox" aria-labelledby="guide-privacy-heading">
-            <h3
-              id="guide-privacy-heading"
-              style={{ margin: '0 0 6px', fontSize: 'var(--fs-sm)', fontWeight: 650 }}
-            >
-              Gizlilik ve görsel düzenleme
-            </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-secondary)', fontSize: 'var(--fs-xs)' }}>
+          <GuideSection id="guide-evidence-heading" title="Ağ, performans ve Xray kanıtı">
+              <p className="qc-m-0">
+                <strong className="qc-text-1">Ağ istekleri:</strong> Yakala adımında ilgili çağrıları ara, tek tek veya topluca seç.
+                {mode === 'extension' && (
+                  <> Başlık ve gövdeleri de görmek için kayıttan önce <strong>Ağ ayrıntılarını kaydet</strong> kutusunu işaretle.</>
+                )}
+              </p>
+              <p className="qc-m-0">
+                <strong className="qc-text-1">Performans:</strong>{' '}
+                {mode === 'extension'
+                  ? 'Kayıt sırasında yavaş istekler ve sayfa açılışı ölçülür; kötü sonuç pakete seçili gelir.'
+                  : 'Eklediğin HAR dosyasındaki yavaş istekler gösterilir.'}
+              </p>
+              <p className="qc-m-0">
+                <strong className="qc-text-1">Alan kaynağı:</strong> Rapordaki her alan kanıttan mı, AI&apos;dan mı geldiğini söyler; düzenlediğini geri alabilirsin.
+              </p>
+              <p className="qc-m-0">
+                <strong className="qc-text-1">Keşif oturumu özeti:</strong> Bulgu kaydında <strong>Kanıtı göster</strong> ile açılır; kapsanan alanları ve riskleri özetler.
+              </p>
+              <p className="qc-m-0">
+                <strong className="qc-text-1">Koşum kanıtı:</strong>{' '}
+                {mode === 'extension'
+                  ? 'Xray koşumuna görüntü, bulgu paketi veya yalnız sonuç kaydet.'
+                  : 'Xray koşumuna kayıt yalnız eklentide yapılır.'}
+              </p>
+          </GuideSection>
+
+          <GuideSection id="guide-privacy-heading" title="Gizlilik ve görsel düzenleme">
               <p className="qc-m-0">
                 Şifre, kart güvenlik kodu ve tek kullanımlık şifre alanları kayıt sırasında hiç okunmaz.
               </p>
               <p className="qc-m-0">
-                Görselin yanındaki <strong className="qc-text-1">Gizle veya vurgula</strong> düğmesine bas.{' '}
+                Görselin yanındaki <strong className="qc-text-1">Görseli düzenle</strong> düğmesine bas.{' '}
                 <strong className="qc-text-1">Gizle</strong> ile hassas bilgiyi kapat veya{' '}
                 <strong className="qc-text-1">Vurgula</strong> ile hata bölgesini çerçevele (
-                <kbd className="qc-kbd qc-kbd-quiet">{undoShortcut}</kbd> geri alır).
+                <kbd className="qc-kbd qc-kbd-quiet">{undoShortcut}</kbd> geri alır). Kaydedilen gizleme kalıcıdır, vurguyu sonra silebilirsin.
               </p>
-            </div>
-          </section>
+          </GuideSection>
 
-          <section className="qc-subbox" aria-labelledby="guide-ai-jira-heading">
-            <h3
-              id="guide-ai-jira-heading"
-              style={{ margin: '0 0 6px', fontSize: 'var(--fs-sm)', fontWeight: 650 }}
-            >
-              AI taslağı ve isteğe bağlı Jira
-            </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, color: 'var(--text-secondary)', fontSize: 'var(--fs-xs)' }}>
+          <GuideSection id="guide-ai-jira-heading" title="AI taslağı ve isteğe bağlı Jira">
               <p className="qc-m-0">
                 Varsayılan olarak %100 çevrimdışı çalışır. İstersen <strong className="qc-text-1">Ayarlar</strong>
                 &apos;dan kopyala-yapıştır (BYO-Chat), yerel Ollama ya da oturumluk API anahtarıyla canlı AI
@@ -209,8 +226,7 @@ export function GuideModal({ mode, onClose }: GuideModalProps) {
                 Ekran görüntüsü AI&apos;ya varsayılan olarak gönderilmez; yalnızca her istekte açıkça işaretlersen
                 gider. Kurumsal Jira aktarımı da Ayarlar&apos;dan isteğe bağlı açılır.
               </p>
-            </div>
-          </section>
+          </GuideSection>
         </div>
 
         <div

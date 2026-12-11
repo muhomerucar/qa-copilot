@@ -287,6 +287,18 @@ describe('AppShell — eklenti: canlı kayıt, sekme bağlamı ve yakalama sonra
     expect(focusRecordedTab).toHaveBeenCalledTimes(1);
   });
 
+  it('kayıt sürerken yapıştırma paket açmaz; canlı kayıt ekranda kalır ve nedeni söylenir', async () => {
+    const { bridge } = makeExtensionBridge(live());
+    render(<AppShell bridge={bridge} />);
+    await screen.findByRole('button', { name: 'Kaydı durdur' });
+    const ev = new Event('paste', { bubbles: true });
+    Object.defineProperty(ev, 'clipboardData', { value: { files: [], getData: () => "curl 'https://api.shop.test/v1/x' -X POST" } });
+    window.dispatchEvent(ev);
+    expect(await screen.findByText('Kayıt sürüyor; dosyayı bulguyu incelerken ekle')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kaydı durdur' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Bulgu kaydı adımları' })).toBeNull();
+  });
+
   it('P1: Kaydı durdur dendiğinde toplanmış kanıt varsa doğrudan Adım 1 incelemesine taşır', async () => {
     const { bridge } = makeExtensionBridge(live({ stepsCount: 2, errorsCount: 1 }));
     render(<AppShell bridge={bridge} />);
@@ -306,6 +318,33 @@ describe('AppShell — eklenti: canlı kayıt, sekme bağlamı ve yakalama sonra
     expect(await screen.findByRole('navigation', { name: 'Bulgu kaydı adımları' })).toBeInTheDocument();
     expect(bridge.stopSession).toHaveBeenCalledTimes(1);
     expect(bridge.captureBugNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('Kaydı sil: onaydan sonra kayıt incelemeye alınmadan silinir; Vazgeç kaydı korur', async () => {
+    const { bridge } = makeExtensionBridge(live({ stepsCount: 2, errorsCount: 1 }));
+    bridge.discardSession = vi.fn(async () => ({ recording: false, stepsCount: 0, errorsCount: 0, noiseFilteredCount: 0, screenshotsCount: 0 }));
+    render(<AppShell bridge={bridge} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Kaydı sil' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Kayıt silinsin mi?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    expect(bridge.discardSession).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Kaydı durdur' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydı sil' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Kaydı sil' }));
+    expect(await screen.findByRole('button', { name: 'Kaydı başlat' })).toBeInTheDocument();
+    expect(bridge.captureBugNow).not.toHaveBeenCalled();
+    expect(screen.getByText('Kayıt silindi')).toBeInTheDocument();
+  });
+
+  it('Kaydı sil başarısızsa kayıt ekranda kalır ve nedeni söylenir', async () => {
+    const { bridge } = makeExtensionBridge(live({ stepsCount: 2 }));
+    bridge.discardSession = vi.fn(async () => { throw new Error('yanıt yok'); });
+    render(<AppShell bridge={bridge} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Kaydı sil' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Kaydı sil' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Kayıt silinemedi; tekrar dene.');
+    expect(screen.getByRole('button', { name: 'Kaydı durdur' })).toBeInTheDocument();
   });
 
   it('P1: Kaydı durdur dendiğinde hiç kanıt toplanmadıysa başlangıç ekranına döner ve paket açmaz', async () => {
@@ -608,7 +647,7 @@ describe('AppShell — Aşama 3 canlı LLM geliştirme, iptal, yedekleme ve Otur
 
     await user.click(screen.getByRole('button', { name: /Ayarlar'dan API anahtarı gir/i }));
     expect(screen.getByRole('heading', { name: 'Ayarlar' })).toBeInTheDocument();
-    const keyInput = screen.getByLabelText(/AI API Anahtarı/i);
+    const keyInput = screen.getByLabelText(/AI API anahtarı/i);
     expect(keyInput).toHaveFocus();
     expect(screen.queryByRole('switch', { name: 'Koyu tema' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Zaman aşımı (sn)')).not.toBeInTheDocument();
@@ -843,11 +882,11 @@ describe('AppShell — ekran görüntüsü AI’ya yalnızca kullanıcı onayıy
     expect(generateDraft.mock.calls[0]?.[0]).toMatchObject({ includeScreenshots: true });
   });
 
-  it('uyarıdaki "Alan gizle" görsel gizleme penceresini açar', async () => {
+  it('uyarıdaki "Görseli düzenle" görsel düzenleme penceresini açar', async () => {
     setup('openai');
     await openStep3();
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Ekran görüntüsünü de gönder' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Gönderilecek görselde alan gizle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Gönderilecek görseli düzenle' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
@@ -961,7 +1000,7 @@ describe('AppShell — ekran görüntüsü AI’ya yalnızca kullanıcı onayıy
     // Adım 2'de çoklu görsel gizlilik özeti ve her kare için düzenleme eylemi bulunur
     await userEvent.click(screen.getAllByRole('button', { name: /Kontrol Et/ })[0]!);
     expect(screen.getByText('Görsel gizliliği (2 görsel)')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Gizle veya vurgula, görsel 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Görseli düzenle, görsel 2' })).toBeInTheDocument();
 
     await openStep3();
     expect(
@@ -1085,7 +1124,7 @@ describe('AppShell — Kullanım kılavuzu (GuideModal) erişimi ve dar ekran uy
     await user.click(summaryButtons[summaryButtons.length - 1]!);
 
     expect(screen.getByRole('heading', { name: 'Ayarlar' })).toBeInTheDocument();
-    await user.type(screen.getByLabelText(/AI API Anahtarı/), candidate);
+    await user.type(screen.getByLabelText(/AI API anahtarı/), candidate);
     await user.click(screen.getByRole('button', { name: 'Bağlantıyı test et' }));
 
     // Dönüşte Adım 3, bulgu alanı, düzenlenen adım, ekran görüntüsü onaysızlığı ve özet başlığı korunur; otomatik AI çağrısı yapılmaz

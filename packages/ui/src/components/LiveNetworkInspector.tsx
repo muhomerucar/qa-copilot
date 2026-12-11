@@ -4,6 +4,7 @@ import type { HostBridge, LiveSessionSnapshot } from '../host-bridge.js';
 import { formatEvidenceTime } from '../timeline.js';
 import { MissingNetworkDetails, type NetworkDetailOriginsControl } from './MissingNetworkDetails.js';
 import { NetworkRequestDetails } from './NetworkRequestDetails.js';
+import { matchesRequest, RequestFilter } from './NetworkRequestList.js';
 
 export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
   bridge: HostBridge; session: LiveSessionSnapshot; detailOrigins?: NetworkDetailOriginsControl | undefined;
@@ -12,6 +13,7 @@ export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
   const [snapshot, setSnapshot] = useState<LiveNetworkSnapshot | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [pending, setPending] = useState<{ id: string; included: boolean } | null>(null);
+  const [query, setQuery] = useState('');
   const [loadError, setLoadError] = useState(false);
   const [selectionError, setSelectionError] = useState(false);
   const revision = useRef(0);
@@ -73,6 +75,7 @@ export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
     ...(current?.requests ?? []).map((entry) => ({ entry, isError: false })),
     ...(current?.errors ?? []).map((entry) => ({ entry, isError: true })),
   ].sort((a, b) => b.entry.timestamp.localeCompare(a.entry.timestamp));
+  const visible = entries.filter(({ entry }) => matchesRequest(entry, query));
 
   return (
     <section aria-label="Canlı ağ istekleri" className="qc-card qc-card-pad">
@@ -87,9 +90,14 @@ export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
             {selectionError && <div className="qc-row-meta" role="alert">Çağrı seçilemedi. Listeyi kontrol et.</div>}
             {!current && !loadError && <div className="qc-row-meta" role="status">Ağ istekleri okunuyor…</div>}
             {current && entries.length === 0 && <div className="qc-row-meta">Bu kayıtta henüz çağrı yok.</div>}
+            {entries.length > 1 && (
+              <div className="qc-request-tools">
+                <RequestFilter value={query} onChange={setQuery} shown={visible.length} total={entries.length} />
+              </div>
+            )}
             {entries.length > 0 && (
               <ul className="qc-request-list" aria-label="Kaydedilen ağ istekleri">
-                {entries.map(({ entry, isError }) => {
+                {visible.map(({ entry, isError }) => {
                   const name = `${entry.method} ${entry.url}`;
                   const showDetail = expandedId === entry.id;
                   const errorText = 'errorText' in entry ? entry.errorText : undefined;

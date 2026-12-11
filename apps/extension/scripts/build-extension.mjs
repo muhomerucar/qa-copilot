@@ -174,10 +174,13 @@ for (const file of ['content.js', 'page-interceptor.js', 'perf-observer.js']) {
 //    alındı. `js` artık panelin AÇILIŞTA yüklediği kodu (giriş + statik içe aktarımlar) sayar: 610.445 / 660.000.
 //    Sonradan yüklenen parçaya giren büyük bir bağımlılık gözden kaçmasın diye `jsTotal` tüm Side Panel JS'ini sayar:
 //    663.014 / 700.000 (pay yine orta boy bir kütüphaneyi düşürür).
+//    İyileştirme Dalga 2 (11 Ara 2026, kullanıcı kararı): CSS 49.931 / 50.000, pay 69 bayt. Ölü sınıf yok; yinelenen
+//    blokların tamamı 807 bayt, gerçekçi kazanç 300–500 bayt. Sıradaki akış ve görsel düzenleyici dalgaları ≈ +2,3 KB
+//    ister → 50 → 54 KB (gzip ≈ 10 KB, yerelden yüklenir).
 const BUDGETS = {
   js: Number(process.env.QA_BUDGET_JS_BYTES ?? 660_000),
   jsTotal: Number(process.env.QA_BUDGET_JS_TOTAL_BYTES ?? 700_000),
-  css: Number(process.env.QA_BUDGET_CSS_BYTES ?? 50_000),
+  css: Number(process.env.QA_BUDGET_CSS_BYTES ?? 54_000),
   font: Number(process.env.QA_BUDGET_FONT_BYTES ?? 240_000),
 };
 const assetsDir = path.join(outDir, 'assets');

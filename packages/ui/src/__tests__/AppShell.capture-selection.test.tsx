@@ -98,4 +98,36 @@ describe('Adım 1: işaretli kategori sayısı alt çubukla aynıdır', () => {
     expect(copy).not.toContain('/api/stock');
     expect(copy).not.toContain('HTTP 200 hatası');
   });
+
+  it('istekler aranır; toplu seçim yalnızca listelenenleri değiştirir', async () => {
+    const user = userEvent.setup();
+    const request = (id: string, method: string, path: string, status = 200) =>
+      ({ id, timestamp: '2026-12-03T14:00:00.000Z', method, url: `https://a.test${path}`, status });
+    render(<AppShell bridge={bridge()} initialBundle={{
+      ...emptyBundle(),
+      networkRequests: [request('r1', 'GET', '/api/orders'), request('r2', 'POST', '/api/orders', 201), request('r3', 'GET', '/api/stock')],
+    }} />);
+    await user.click(screen.getByRole('button', { name: 'Ağ isteklerini incele' }));
+    const list = () => within(screen.getByRole('list', { name: 'Ağ istekleri' }));
+    await user.click(list().getByRole('checkbox', { name: /stock/ }));
+
+    const search = screen.getByRole('searchbox', { name: 'İsteklerde ara' });
+    await user.type(search, 'post ORDERS');
+    expect(list().getAllByRole('checkbox')).toHaveLength(1);
+    expect(screen.getByText('3 istekten 1 tanesi listeleniyor')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Listelenenleri seç' }));
+    expect(screen.getByText('3 istek, 2 seçili')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Listelenenleri bırak' }));
+    expect(screen.getByText('3 istek, 1 seçili')).toBeVisible();
+
+    await user.clear(search);
+    await user.type(search, 'yok');
+    expect(screen.getByText('Eşleşen istek yok.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Listelenenleri seç' })).toBeDisabled();
+    await user.clear(search);
+    await user.click(screen.getByRole('button', { name: 'Tümünü seç' }));
+    expect(screen.getByText('3 istek, 3 seçili')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Seçimi kaldır' }));
+    expect(screen.getByText('3 istek, 0 seçili')).toBeVisible();
+  });
 });

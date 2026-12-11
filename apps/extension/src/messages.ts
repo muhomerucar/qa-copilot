@@ -20,6 +20,7 @@ export type ExtensionRequestMessage =
   | { type: 'GET_SESSION_STATE' }
   | { type: 'START_SESSION'; networkDetails?: boolean | undefined }
   | { type: 'STOP_SESSION' }
+  | { type: 'DISCARD_SESSION' }
   | { type: 'GET_LIVE_NETWORK'; startedAt: string }
   | { type: 'SET_LIVE_NETWORK_REQUEST_INCLUDED'; startedAt: string; id: string; included: boolean }
   | { type: 'CAPTURE_SCREENSHOT'; addToSession?: boolean | undefined }
@@ -108,6 +109,7 @@ export type ExtensionRequestMessage =
       query: string;
     }
   | { type: 'LLM_HAS_KEY'; target: LlmConnectionTarget }
+  | { type: 'LLM_SAVE_KEY'; target: LlmConnectionTarget; apiKey: string }
   | { type: 'LLM_CLEAR_KEY' }
   | {
       type: 'LLM_GENERATE_DRAFT';

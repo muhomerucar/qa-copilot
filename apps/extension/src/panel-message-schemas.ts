@@ -38,6 +38,7 @@ export const PANEL_MESSAGE_SCHEMAS = {
   GET_SESSION_STATE: bare('GET_SESSION_STATE'),
   START_SESSION: z.object({ type: z.literal('START_SESSION'), networkDetails: z.boolean().optional() }).strict(),
   STOP_SESSION: bare('STOP_SESSION'),
+  DISCARD_SESSION: bare('DISCARD_SESSION'),
   GET_LIVE_NETWORK: z.object({ type: z.literal('GET_LIVE_NETWORK'), startedAt: z.string().datetime() }).strict(),
   SET_LIVE_NETWORK_REQUEST_INCLUDED: z.object({
     type: z.literal('SET_LIVE_NETWORK_REQUEST_INCLUDED'), startedAt: z.string().datetime(),
@@ -172,6 +173,11 @@ export const PANEL_MESSAGE_SCHEMAS = {
     payload: LlmTestConnectionRequestSchema,
     apiKey: SessionSecretSchema,
   }).strict(),
+  LLM_SAVE_KEY: z.object({
+    type: z.literal('LLM_SAVE_KEY'),
+    target: LlmConnectionTargetSchema,
+    apiKey: SessionSecretSchema,
+  }).strict(),
   LLM_CLEAR_KEY: bare('LLM_CLEAR_KEY'),
   LLM_ABORT: z.object({ type: z.literal('LLM_ABORT'), requestId: LlmRequestIdSchema }).strict(),
 } as const;
@@ -182,6 +188,7 @@ export type PanelMessageType = keyof typeof PANEL_MESSAGE_SCHEMAS;
 export const PANEL_MESSAGE_REJECTION: Partial<Record<PanelMessageType, string>> = {
   JIRA_SET_PAT: 'Geçersiz Jira erişim anahtarı.',
   LLM_HAS_KEY: 'Geçersiz AI bağlantı hedefi.',
+  LLM_SAVE_KEY: 'Geçersiz AI API anahtarı.',
   LLM_TEST_API_KEY: 'Geçersiz bağlantı testi isteği.',
   JIRA_TEST_CONNECTION: 'Geçersiz Jira bağlantı ayarı.',
   JIRA_SAVE_EXECUTION_EVIDENCE: 'Koşum kimliklerini ve kanıtları kontrol et.',

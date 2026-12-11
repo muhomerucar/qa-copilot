@@ -1,13 +1,33 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import type { EvidenceFile } from '@qa-copilot/core';
-import type { RedactionReport } from '@qa-copilot/redaction';
+import type { RedactionFinding, RedactionReport } from '@qa-copilot/redaction';
 import { describeRedactionLocation, type RedactionLocationContext } from '../redaction-location.js';
 import { formatRedactionCategory } from './EvidenceInspectors.js';
 import { HelpTip } from './HelpTip.js';
 import { ScreenshotEditButton } from './ScreenshotEditButton.js';
 import { StateView } from './StateView.js';
 import { BumpValue } from './BumpValue.js';
+
+interface FindingGroup {
+  finding: RedactionFinding;
+  count: number;
+  /** Verinin geçtiği farklı yerler. */
+  places: string[];
+}
+
+/** Aynı etikete çevrilen aynı veri tek satırdır; 100 istekte geçen TCKN 100 satır olmaz. */
+export function groupRedactionFindings(findings: readonly RedactionFinding[]): FindingGroup[] {
+  const groups = new Map<string, FindingGroup>();
+  for (const finding of findings) {
+    const key = [finding.category, finding.ruleName, finding.placeholder].join('|');
+    const group = groups.get(key) ?? { finding, count: 0, places: [] };
+    group.count += 1;
+    if (!group.places.includes(finding.location)) group.places.push(finding.location);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
 
 export interface PrivacyReviewStepProps {
   /** Yerel maskeleme raporu (kategori sayıları ve tek tek bulgular). */
@@ -40,6 +60,7 @@ export function PrivacyReviewStep({
   // Adıma girildiğindeki gizli alan sayısı: sonradan değişirse ("alan yok" → "2 alan") sayı belirirken oynar
   const blurredOnEntry = useRef(totalBlurredAreas);
   const blurChanged = totalBlurredAreas !== blurredOnEntry.current;
+  const groups = useMemo(() => groupRedactionFindings(report.findings), [report]);
   return (
     <>
       <div>
@@ -51,7 +72,7 @@ export function PrivacyReviewStep({
             align="end"
           />
         </div>
-        <p className="qc-page-sub">Hiçbir veri dışarı gönderilmedi; maskeleme tarayıcında tamamlandı.</p>
+        <p className="qc-page-sub">Maskeleme tarayıcında yapıldı; raporda bu etiketler görünür.</p>
       </div>
 
       <div className="qc-safe-summary">
@@ -60,6 +81,7 @@ export function PrivacyReviewStep({
           {totalRedactions > 0 ? (
             <>
               <BumpValue value={totalRedactions} className="qc-num" /> hassas veri yerelde güvenli etiketlere çevrildi.
+              {groups.length < report.findings.length && ' Aynı veri tek satırda gösterilir.'}
             </>
           ) : (
             'Metin ve loglarda hassas veri tespit edilmedi.'
@@ -74,7 +96,8 @@ export function PrivacyReviewStep({
           const single = shotsWithData[0]!;
           return (
             <div className="qc-card qc-card-pad qc-handoff-row">
-              <div>
+              <img src={single.dataUrl} alt="" className="qc-thumb" decoding="async" />
+              <div className="qc-thumb-info">
                 <div className="qc-row-title">Görsel gizliliği</div>
                 <div className="qc-row-meta">
                   {single.blurredAreasCount ? (
@@ -107,8 +130,9 @@ export function PrivacyReviewStep({
             </div>
             <div className="qc-img-audit-list">
               {shotsWithData.map((shot, idx) => (
-                <div className="qc-img-audit-row" key={shot.id}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="qc-thumb-row" key={shot.id}>
+                  <img src={shot.dataUrl} alt="" className="qc-thumb" decoding="async" />
+                  <div className="qc-thumb-info">
                     <div className="qc-mono qc-thumb-name" title={shot.name}>
                       {idx + 1}. {shot.name}
                     </div>
@@ -118,10 +142,9 @@ export function PrivacyReviewStep({
                         : 'Gizlenen alan yok'}
                     </div>
                   </div>
-                  <ScreenshotEditButton
-                    imageNumber={idx + 1}
-                    onClick={() => onBlurTarget(shot.id)}
-                  />
+                  <div className="qc-thumb-actions">
+                    <ScreenshotEditButton imageNumber={idx + 1} onClick={() => onBlurTarget(shot.id)} />
+                  </div>
                 </div>
               ))}
             </div>
@@ -130,17 +153,15 @@ export function PrivacyReviewStep({
       })()}
 
       {(() => {
-        const categoryEntries = Object.entries(report.byCategory).filter(
-          ([, count]) => count > 0,
-        );
+        const byCategory = new Map<string, number>();
+        for (const { finding } of groups) byCategory.set(finding.category, (byCategory.get(finding.category) ?? 0) + 1);
+        const categoryEntries = [...byCategory];
         const activeFilter =
           redactionCategoryFilter &&
           categoryEntries.some(([cat]) => cat === redactionCategoryFilter)
             ? redactionCategoryFilter
             : null;
-        const visibleFindings = activeFilter
-          ? report.findings.filter((f) => f.category === activeFilter)
-          : report.findings;
+        const visibleGroups = activeFilter ? groups.filter(({ finding }) => finding.category === activeFilter) : groups;
 
         return (
           <>
@@ -156,7 +177,7 @@ export function PrivacyReviewStep({
                   aria-pressed={activeFilter === null}
                   onClick={() => onCategoryFilterChange(null)}
                 >
-                  Tümü ({report.findings.length})
+                  Tümü ({groups.length})
                 </button>
                 {categoryEntries.map(([category, count]) => (
                   <button
@@ -175,17 +196,20 @@ export function PrivacyReviewStep({
             )}
 
             <div className="qc-card is-focus">
-              {visibleFindings.length === 0 ? (
+              {visibleGroups.length === 0 ? (
                 <StateView
                   variant="empty"
                   title="Maskelenecek hassas metin bulunmadı"
                   description="Seçili kanıtlarda hassas veri tespit edilmedi; bir sonraki adıma geçebilirsin."
                 />
               ) : (
-                visibleFindings.map((f) => (
+                visibleGroups.map(({ finding: f, count, places }) => (
                   <div className="qc-list-row" key={f.id}>
                     <div className="qc-row-main">
-                      <div className="qc-row-title">{f.ruleName}</div>
+                      <div className="qc-row-title">
+                        {f.ruleName}
+                        {count > 1 && <span className="qc-pill qc-tabular" aria-label={`${count} kez`}>×{count}</span>}
+                      </div>
                       <div
                         style={{
                           display: 'flex',
@@ -203,6 +227,14 @@ export function PrivacyReviewStep({
                       <div className="qc-row-meta" style={{ marginTop: 4 }}>
                         {describeRedactionLocation(f.location, maskedBundle)}
                       </div>
+                      {places.length > 1 && (
+                        <details className="qc-image-editor-keys">
+                          <summary className="qc-image-hint">{places.length - 1} yerde daha</summary>
+                          <ul className="qc-row-meta qc-place-list">
+                            {places.slice(1).map((place) => <li key={place}>{describeRedactionLocation(place, maskedBundle)}</li>)}
+                          </ul>
+                        </details>
+                      )}
                     </div>
                   </div>
                 ))

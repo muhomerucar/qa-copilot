@@ -180,7 +180,7 @@ describe('SessionSummaryCard — Keşif Oturumu Özeti (Aşama 3)', () => {
 
   it('üretim sırasında LLM_KEY_REQUIRED dönerse onKeyRequired callbackini çağırır', async () => {
     const onKeyRequired = vi.fn();
-    const err = Object.assign(new Error("Bu AI bağlantısı için Ayarlar'dan API anahtarını doğrulayın."), {
+    const err = Object.assign(new Error("Bu AI bağlantısı için Ayarlar'dan API anahtarını ekle."), {
       code: 'LLM_KEY_REQUIRED',
     });
     const onGenerate = vi.fn(async () => {
@@ -198,7 +198,7 @@ describe('SessionSummaryCard — Keşif Oturumu Özeti (Aşama 3)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Oturum özeti' }));
     await userEvent.click(screen.getByRole('button', { name: 'Özet oluştur' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/API anahtarını doğrulayın/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/API anahtarını ekle/);
     expect(onKeyRequired).toHaveBeenCalledTimes(1);
   });
 });

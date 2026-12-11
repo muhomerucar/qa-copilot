@@ -12,7 +12,7 @@ export interface UseByoChatArgs {
   primaryNetworkErrorId?: string | undefined;
   tone: DraftTone;
   redactionOptions: RedactionOptions;
-  setExternalDraft: (draft: BugDraft | null) => void;
+  setExternalDraft: (draft: BugDraft | null, tone?: DraftTone) => void;
   notify: (message: string) => void;
 }
 
@@ -95,7 +95,7 @@ export function useByoChat({
   function handleApplyByoResponse() {
     try {
       const parsed = parseByoChatResponse(byoJsonInput, currentGrounding(), redactionOptions);
-      setExternalDraft(parsed);
+      setExternalDraft(parsed, tone);
       resetByoImport();
       notify('Sohbetten gelen bulgu taslağı doğrulandı');
     } catch {

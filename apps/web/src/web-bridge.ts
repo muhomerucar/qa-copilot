@@ -407,6 +407,8 @@ export function createWebHostBridge(options: WebHostBridgeOptions = {}): HostBri
   const llm: LlmHostBridge = {
     hasSessionApiKey: llmCredentials.has,
 
+    saveSessionApiKey: llmCredentials.save,
+
     clearSessionApiKey: llmCredentials.clear,
 
     async generateDraft(req: LlmGenerateDraftRequest): Promise<LlmGenerateDraftResponse> {

@@ -85,3 +85,82 @@ describe('AI taslağı kanıt kapsamına bağlıdır, nesne kimliğine değil', 
     expect(title()).not.toHaveValue(AI_TITLE);
   });
 });
+
+describe('yazım tonu AI taslağını düşürmez (K1)', () => {
+  const tones = () => within(screen.getByRole('group', { name: 'Yazım tonu' }));
+  const openFormat = () => userEvent.click(screen.getByRole('button', { name: /^Biçim ve yazım tonu/ }));
+
+  it('ton değişince taslak ve istek sayısı aynı kalır; yeni ton sonraki istekte gider', async () => {
+    const b = bridge();
+    await aiDraftOnStep3(b);
+    await openFormat();
+    expect(screen.queryByText('Yeni ton sonraki AI taslağında uygulanır.')).toBeNull();
+    await userEvent.click(tones().getByRole('button', { name: 'Kısa' }));
+    expect(title()).toHaveValue(AI_TITLE);
+    expect(b.llm!.generateDraft).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Yeni ton sonraki AI taslağında uygulanır.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'AI ile geliştir' }));
+    expect(vi.mocked(b.llm!.generateDraft).mock.lastCall![0].tone).toBe('short');
+    expect(screen.queryByText('Yeni ton sonraki AI taslağında uygulanır.')).toBeNull();
+  });
+
+  it('bekleyen istek ton değişince iptal edilmez', async () => {
+    const b = bridge();
+    let finish!: () => void;
+    let signal: AbortSignal | undefined;
+    vi.mocked(b.llm!.generateDraft).mockImplementation((req) => {
+      signal = req.signal;
+      return new Promise((resolve) => {
+        finish = () => resolve({ draft: DRAFT, providerId: 'ollama' as const, usedFallback: false, latencyMs: 40 });
+      });
+    });
+    render(<AppShell bridge={b} initialBundle={createSampleEvidenceBundle()} />);
+    await userEvent.click(stepper().getByRole('button', { name: /Bulgu Kaydı/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'AI ile geliştir' }));
+    await openFormat();
+    await userEvent.click(tones().getByRole('button', { name: 'Teknik' }));
+    expect(signal!.aborted).toBe(false);
+    finish();
+    expect(await screen.findByDisplayValue(AI_TITLE)).toBeInTheDocument();
+  });
+
+  it('Kısa tonla alınan taslak ve ton, panel yeniden açılınca geri gelir', async () => {
+    const bundle = createSampleEvidenceBundle();
+    const b = bridge();
+    const saveFindingReview = vi.fn<NonNullable<HostBridge['saveFindingReview']>>(async () => undefined);
+    const { unmount } = render(<AppShell bridge={{ ...b, saveFindingReview }} initialBundle={bundle} />);
+    await userEvent.click(stepper().getByRole('button', { name: /Bulgu Kaydı/ }));
+    await openFormat();
+    await userEvent.click(tones().getByRole('button', { name: 'Kısa' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'AI ile geliştir' }));
+    await screen.findByDisplayValue(AI_TITLE);
+    const review = saveFindingReview.mock.lastCall![0];
+    expect(review.tone).toBe('short');
+    unmount();
+
+    render(<AppShell bridge={{ ...bridge(), loadPendingBundle: async () => ({ bundle, review }) }} />);
+    expect(await screen.findByDisplayValue(AI_TITLE)).toBeInTheDocument();
+    if (!screen.queryByRole('group', { name: 'Yazım tonu' })) await openFormat();
+    expect(tones().getByRole('button', { name: 'Kısa' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('Görselin vurgusuz ara hâli', () => {
+  it('kayıtta durur; AI isteğine ve indirilen pakete girmez', async () => {
+    const b = bridge();
+    b.savePendingBundle = vi.fn(async () => undefined);
+    const bundle = createSampleEvidenceBundle('data:image/png;base64,iVBORw0KGgo=');
+    bundle.files = bundle.files.map((file) => file.kind === 'screenshot' ? {
+      ...file, highlightLayer: { baseDataUrl: 'data:image/png;base64,VGFiYW4=', areas: [{ x: 1, y: 1, w: 9, h: 9 }] },
+    } : file);
+    render(<AppShell bridge={b} initialBundle={bundle} />);
+    await userEvent.click(stepper().getByRole('button', { name: /Bulgu Kaydı/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'AI ile geliştir' }));
+    await screen.findByDisplayValue(AI_TITLE);
+    const request = JSON.stringify(vi.mocked(b.llm!.generateDraft).mock.calls[0]![0]);
+    expect(request).toContain('iVBORw0KGgo=');
+    expect(request).not.toContain('VGFiYW4=');
+    expect(JSON.stringify(vi.mocked(b.savePendingBundle).mock.calls)).toContain('VGFiYW4=');
+  });
+});

@@ -50,7 +50,7 @@ describe('Faz 2 — SettingsView otomatik kaydet+test, bağlı kullanıcı rozet
     expect(screen.getByText('v0.3.17')).toBeInTheDocument();
     expect(screen.getByText('Sürüm 0.3.17')).toBeInTheDocument();
 
-    await userEvent.type(screen.getByLabelText(/Kişisel Erişim Anahtarı/), 'secret-pat-val');
+    await userEvent.type(screen.getByLabelText(/Kişisel erişim anahtarı/), 'secret-pat-val');
     const jiraGroup = screen.getByRole('group', { name: 'Jira bağlantı testi' });
     await userEvent.click(within(jiraGroup).getByRole('button', { name: 'Bağlantıyı test et' }));
 
@@ -100,12 +100,12 @@ describe('Faz 2 — SettingsView otomatik kaydet+test, bağlı kullanıcı rozet
     );
 
     expect(screen.queryByRole('button', { name: 'Anahtarı kaydet' })).toBeNull();
-    await userEvent.type(screen.getByLabelText(/AI API Anahtarı/), candidate);
+    await userEvent.type(screen.getByLabelText(/AI API anahtarı/), candidate);
     await userEvent.click(screen.getByRole('button', { name: 'Bağlantıyı test et' }));
 
     expect(testConnection).toHaveBeenCalledWith(expect.objectContaining({ provider: 'openai' }), candidate);
     expect(await screen.findByRole('status')).toHaveTextContent('AI bağlantısı hazır');
-    expect(screen.getByLabelText(/AI API Anahtarı/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/AI API anahtarı/)).toBeInTheDocument();
     expect(screen.getByText(/Oturumda aktif/)).toBeInTheDocument();
   });
 

@@ -56,7 +56,7 @@ describe('EvidenceCard', () => {
     const { rerender } = render(
       <EvidenceCard screenshot={shot()} facts={{ network: 0, console: 0, steps: 0 }} onHideAreas={onHideAreas} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Gizle veya vurgula' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Görseli düzenle' }));
     expect(onHideAreas).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -66,8 +66,8 @@ describe('EvidenceCard', () => {
         onHideAreas={onHideAreas}
       />,
     );
-    const editBtn = screen.getByRole('button', { name: 'Gizle veya vurgula' });
-    expect(editBtn).toHaveTextContent('Gizle veya vurgula');
+    const editBtn = screen.getByRole('button', { name: 'Görseli düzenle' });
+    expect(editBtn).toHaveTextContent('Görseli düzenle');
     expect(editBtn).toHaveAttribute('aria-haspopup', 'dialog');
     await userEvent.click(editBtn);
     expect(onHideAreas).toHaveBeenCalledTimes(2);
@@ -77,9 +77,9 @@ describe('EvidenceCard', () => {
     const { rerender } = render(
       <EvidenceCard facts={{ network: 0, console: 0, steps: 0 }} onHideAreas={() => {}} />,
     );
-    expect(screen.queryByRole('button', { name: 'Gizle veya vurgula' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Görseli düzenle' })).toBeNull();
     rerender(<EvidenceCard screenshot={shot()} facts={{ network: 0, console: 0, steps: 0 }} />);
-    expect(screen.queryByRole('button', { name: 'Gizle veya vurgula' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Görseli düzenle' })).toBeNull();
   });
 
   it('çoklu ekran görüntüsünde galeri seçicisi gösterir, aktif kareyi değiştirir ve onHideAreas’a aktif görselin ID’sini iletir', async () => {
@@ -110,7 +110,7 @@ describe('EvidenceCard', () => {
     expect(screen.getByText('2 alan gizlendi')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Yakalanan ekran görüntüsü 2 / 3' })).toHaveAttribute('src', s2.dataUrl);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Gizle veya vurgula, görsel 2' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Görseli düzenle, görsel 2' }));
     expect(onHideAreas).toHaveBeenCalledWith('shot-b');
 
     // Liste küçülünce aktif indeks güvenle sınırlanır (çökmez)

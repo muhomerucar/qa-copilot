@@ -45,6 +45,7 @@
   /* Canvas seçim katmanı (BlurModal sabit renk yasağı uyumu) */
   --canvas-overlay: rgba(23, 35, 47, 0.25);
   --canvas-stroke: #17232f;
+  --canvas-conceal: #17232f;
 
   /* Anlamlı renkler: yalnızca gerçek hata ve gizlilik onayında kullanılır */
   --status-safe: var(--accent-strong);

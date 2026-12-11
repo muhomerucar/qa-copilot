@@ -83,7 +83,7 @@ describe('AI yanıtında sağlayıcı token kullanımı (v0.4 T4)', () => {
 
   it('negatif: şemaya uymayan kullanım alanı (eklenti mesajı) gösterilmez', async () => {
     await generate(bridgeWith({ usage: { status: 'measured', inputTokens: '<img>', outputTokens: 1, attempts: 1 } }));
-    await screen.findByText(/AI/, { selector: '[role="status"]' });
+    await screen.findByText(/^AI .+\.$/);
     expect(screen.queryByTestId('llm-usage')).toBeNull();
   });
 

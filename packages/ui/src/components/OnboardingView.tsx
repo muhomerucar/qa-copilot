@@ -20,6 +20,7 @@ export interface OnboardingViewProps {
   onRemoveScreenshot: LivePanelProps['onRemoveScreenshot'];
   onCaptureBug: LivePanelProps['onCapture'];
   onStopLive: LivePanelProps['onStop'];
+  onDiscardLive?: LivePanelProps['onDiscard'];
   onStartLive: (networkDetails?: boolean) => void;
   /** "Ağ ayrıntılarını kaydet" seçimi; tercihlerde saklanır, sonraki kayıtta da aynı gelir. */
   networkDetails: boolean;
@@ -46,6 +47,7 @@ export function OnboardingView({
   onRemoveScreenshot,
   onCaptureBug,
   onStopLive,
+  onDiscardLive,
   onStartLive,
   networkDetails,
   onNetworkDetailsChange,
@@ -87,6 +89,7 @@ export function OnboardingView({
               onRemoveScreenshot={onRemoveScreenshot}
               onCapture={onCaptureBug}
               onStop={onStopLive}
+              onDiscard={onDiscardLive}
               onFocusTab={onFocusTab}
               onRequestSitePermission={onRequestSitePermission}
               trackedCount={trackedCount}
@@ -125,46 +128,47 @@ export function OnboardingView({
             </div>
           ))}
 
-        <button
-          type="button"
-          className={`qc-dropzone${isExtension ? ' is-compact' : ''}${isDragOver ? ' is-dragover' : ''}`}
-          aria-labelledby="start-file-label"
-          aria-describedby="start-file-hint start-file-formats"
-          onClick={onOpenFilePicker}
-          onDragOver={(e) => {
-            e.preventDefault();
-            onDragOverChange(true);
-          }}
-          onDragLeave={() => onDragOverChange(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            onDragOverChange(false);
-            onFilesDropped(e.dataTransfer.files);
-          }}
-        >
-          {!isExtension && (
-            <svg className="qc-dropzone-trace" viewBox="0 0 120 16" aria-hidden="true">
-              <path d="M2 8h30l6-5 8 10 6-5h58" />
-              <circle cx="112" cy="8" r="3" />
-            </svg>
-          )}
-          <span id="start-file-label" className={isExtension ? 'qc-dropzone-title' : 'qc-btn qc-btn-lg qc-btn-primary'}>
-            <Upload size={16} aria-hidden="true" /> Dosya seç
-          </span>
-          <span id="start-file-hint" className="qc-dropzone-hint">
-            {isDragOver ? 'Eklemek için dosyayı bırak.' : `Sürükle veya ${pasteShortcut} ile yapıştır.`}
-          </span>
-          <span id="start-file-formats" className="qc-dropzone-hint">Ekran görüntüsü, HAR, cURL veya mobil log</span>
-        </button>
-
-        <div className="qc-trust-line">
-          <button type="button" className="qc-link-btn" onClick={onStartSample}>
-            Örnek vakayla dene
-          </button>
-        </div>
-
+        {/* Kayıt sürerken başka paket açılmaz: canlı kayıt ekrandan kaybolur, topladığı kanıt erişilemez kalırdı */}
         {!recording && (
           <>
+            <button
+              type="button"
+              className={`qc-dropzone${isExtension ? ' is-compact' : ''}${isDragOver ? ' is-dragover' : ''}`}
+              aria-labelledby="start-file-label"
+              aria-describedby="start-file-hint start-file-formats"
+              onClick={onOpenFilePicker}
+              onDragOver={(e) => {
+                e.preventDefault();
+                onDragOverChange(true);
+              }}
+              onDragLeave={() => onDragOverChange(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                onDragOverChange(false);
+                onFilesDropped(e.dataTransfer.files);
+              }}
+            >
+              {!isExtension && (
+                <svg className="qc-dropzone-trace" viewBox="0 0 120 16" aria-hidden="true">
+                  <path d="M2 8h30l6-5 8 10 6-5h58" />
+                  <circle cx="112" cy="8" r="3" />
+                </svg>
+              )}
+              <span id="start-file-label" className={isExtension ? 'qc-dropzone-title' : 'qc-btn qc-btn-lg qc-btn-primary'}>
+                <Upload size={16} aria-hidden="true" /> Dosya seç
+              </span>
+              <span id="start-file-hint" className="qc-dropzone-hint">
+                {isDragOver ? 'Eklemek için dosyayı bırak.' : `Sürükle veya ${pasteShortcut} ile yapıştır.`}
+              </span>
+              <span id="start-file-formats" className="qc-dropzone-hint">Ekran görüntüsü, HAR, cURL veya mobil log</span>
+            </button>
+
+            <div className="qc-trust-line">
+              <button type="button" className="qc-link-btn" onClick={onStartSample}>
+                Örnek vakayla dene
+              </button>
+            </div>
+
             <div className="qc-steps-hint">Yakala → Kontrol Et → Bulgu Kaydı</div>
             <div className="qc-trust-line">
               <Lock size={13} aria-hidden="true" />

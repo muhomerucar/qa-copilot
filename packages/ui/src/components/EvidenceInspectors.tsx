@@ -82,7 +82,7 @@ interface NetworkErrorGroup {
   key: string;
   primary: NetworkError;
   primaryIndex: number;
-  items: NetworkError[];
+  items: { entry: NetworkError; index: number }[];
   shortPath: string;
 }
 
@@ -111,6 +111,8 @@ export function NetworkErrorInspector({
   onPrimaryNetworkErrorChange,
 }: NetworkErrorInspectorProps) {
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  /** Grupta ayrıntısı açık tekrar (ağ hatası kimliği); seçilmediyse grubun ilk ya da ana hatası. */
+  const [repeatIds, setRepeatIds] = useState<Record<string, string>>({});
   const detailId = useId();
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
   const networkListRef = useRef<HTMLDivElement>(null);
@@ -123,13 +125,13 @@ export function NetworkErrorInspector({
       const key = `${ne.method.toUpperCase()}|${hostOf(ne.url)}|${sp}|${ne.status}`;
       const existing = map.get(key);
       if (existing) {
-        existing.items.push(ne);
+        existing.items.push({ entry: ne, index });
         if (index === primaryNetworkErrorIndex) {
           existing.primary = ne;
           existing.primaryIndex = index;
         }
       } else {
-        map.set(key, { key, primary: ne, primaryIndex: index, items: [ne], shortPath: sp });
+        map.set(key, { key, primary: ne, primaryIndex: index, items: [{ entry: ne, index }], shortPath: sp });
       }
     }
     const found = Array.from(map.values());
@@ -165,18 +167,19 @@ export function NetworkErrorInspector({
   }
 
   function renderNetworkDetails(group: NetworkErrorGroup) {
-    const ne = group.primary;
-    const isPrimary = primaryNetworkErrorIndex === group.primaryIndex;
+    const { entry: ne, index } = group.items.find(({ entry }) => entry.id === repeatIds[group.key])
+      ?? { entry: group.primary, index: group.primaryIndex };
+    const isPrimary = primaryNetworkErrorIndex === index;
     const correlationIds = extractCorrelationIds(ne);
     return (
       <>
-        {onPrimaryNetworkErrorChange && (groups.length > 1 || isPrimary) && (
+        {onPrimaryNetworkErrorChange && (networkErrors.length > 1 || isPrimary) && (
           <div className="qc-inspector-block">
             <button
               type="button"
               className="qc-link-btn"
               aria-pressed={isPrimary}
-              onClick={() => onPrimaryNetworkErrorChange(isPrimary ? undefined : group.primaryIndex)}
+              onClick={() => onPrimaryNetworkErrorChange(isPrimary ? undefined : index)}
             >
               {isPrimary && <Check size={13} aria-hidden="true" />}
               Ana hata olarak seç
@@ -208,12 +211,21 @@ export function NetworkErrorInspector({
           </div>
         ))}
         {group.items.length > 1 && (
-          <div className="qc-inspector-kv">
-            <span className="qc-inspector-k">Tekrarlar</span>
-            <span className="qc-mono qc-tabular qc-inspector-v">
-              {group.items.map((item) => formatEvidenceTime(item.timestamp)).join(', ')}
-            </span>
-          </div>
+          <label className="qc-inspector-kv">
+            <span className="qc-inspector-k">Gösterilen tekrar</span>
+            <select
+              className="qc-select"
+              value={ne.id}
+              onChange={(event) => setRepeatIds((prev) => ({ ...prev, [group.key]: event.target.value }))}
+            >
+              {group.items.map(({ entry }, order) => (
+                <option key={entry.id} value={entry.id}>
+                  {order + 1}. {formatEvidenceTime(entry.timestamp)}
+                  {entry.durationMs !== undefined ? `, ${Math.round(entry.durationMs)} ms` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         <NetworkRequestDetails entry={ne} />
         <div className="qc-inspector-block">

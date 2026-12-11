@@ -111,6 +111,33 @@ describe('Adım modeli: konum ile tamamlanma ayrıdır (T1)', () => {
     expect(notice(/Kapsam değişti/)).toBeInTheDocument();
   });
 
+  it('kontrolden sonra not değişirse yeniden kontrol gerekir', async () => {
+    render(<AppShell bridge={makeBridge()} initialBundle={createSampleEvidenceBundle()} />);
+    await userEvent.click(stepBtn(/Kontrol Et/));
+    await userEvent.click(screen.getByRole('button', { name: /Bulgu kaydını hazırla/ }));
+    await userEvent.click(stepBtn(/Yakala/));
+    await userEvent.type(screen.getByRole('textbox', { name: /Kısa notun/ }), ' Müşteri Ayşe Yılmaz');
+    await userEvent.click(stepBtn(/Bulgu Kaydı/));
+    expect(stepBtn(/Kontrol Et/)).not.toHaveAccessibleName(/tamamlandı/);
+    expect(notice(/Kapsam değişti/)).toBeInTheDocument();
+  });
+
+  it('kontrolden sonra bir maskeleme kuralı kapatılırsa yeniden kontrol gerekir; açılınca onay geri gelir', async () => {
+    render(<AppShell bridge={makeBridge()} initialBundle={createSampleEvidenceBundle()} />);
+    await userEvent.click(stepBtn(/Kontrol Et/));
+    await userEvent.click(screen.getByRole('button', { name: /Bulgu kaydını hazırla/ }));
+    const toggle = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Ayarlar' }));
+      await userEvent.click(screen.getByRole('switch', { name: 'TCKN maskeleme' }));
+      await userEvent.click(screen.getByRole('button', { name: /Teste dön/ }));
+    };
+    await toggle();
+    expect(stepBtn(/Kontrol Et/)).not.toHaveAccessibleName(/tamamlandı/);
+    expect(notice(/Kapsam değişti/)).toBeInTheDocument();
+    await toggle();
+    expect(stepBtn(/Kontrol Et/)).toHaveAccessibleName(/tamamlandı/);
+  });
+
   it('uyarıdaki "Kontrol Et" Adım 2\'ye döner', async () => {
     render(<AppShell bridge={makeBridge()} initialBundle={createSampleEvidenceBundle()} />);
     await userEvent.click(stepBtn(/Bulgu Kaydı/));

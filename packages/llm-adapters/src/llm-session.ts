@@ -4,9 +4,9 @@ import { resolveLlmEndpoint, tryResolveLlmEndpoint } from './llm-url.js';
 import { PROVIDER_PRESETS, type ConnectionTestResult, type LlmProviderId } from './types.js';
 
 export const LLM_KEY_REQUIRED_CODE = 'LLM_KEY_REQUIRED' as const;
-const DEFAULT_KEY_REQUIRED_MESSAGE = "Bu AI bağlantısı için Ayarlar'dan API anahtarını doğrulayın.";
+const DEFAULT_KEY_REQUIRED_MESSAGE = "Bu AI bağlantısı için Ayarlar'dan API anahtarını ekle.";
 
-/** Ayrı anahtar isteyen bir hedefte eşleşen doğrulanmış oturum anahtarı yoksa fırlatılır (ağa çıkılmaz). */
+/** Ayrı anahtar isteyen bir hedefte eşleşen oturum anahtarı yoksa fırlatılır (ağa çıkılmaz). */
 export class LlmKeyRequiredError extends LlmUserFacingError {
   readonly code = LLM_KEY_REQUIRED_CODE;
 
@@ -58,7 +58,7 @@ const LlmBoundTargetSchema = z
 
 /**
  * Oturum AI kimlik bilgisi Zod şeması: hedefsiz eski dizeler/nesneler geçersiz sayılır.
- * Her kayıt doğrulandığı sağlayıcı ve tam etkin sunucu adresiyle birlikte saklanır.
+ * Her kayıt ait olduğu sağlayıcı ve tam etkin sunucu adresiyle birlikte saklanır.
  */
 export const LlmSessionCredentialSchema = z
   .object({
@@ -96,8 +96,8 @@ export function keyRequiredConnectionResult(message = DEFAULT_KEY_REQUIRED_MESSA
 }
 
 /**
- * Tek oturumluk doğrulanmış AI API anahtarı deposu.
- * - Oturum başına en fazla bir doğrulanmış hedef kaydı tutar.
+ * Tek oturumluk AI API anahtarı deposu: anahtar ya bağlantı testiyle ya da `save` ile (çevrimdışıyken de) yazılır.
+ * - Oturum başına en fazla bir hedef kaydı tutar.
  * - Tüm okuma/yazma/temizleme işlemleri sıralıdır (`serial`); başarısız test kaydı bozmaz.
  * - Daha yeni bir aday testi veya temizleme, önceki bekleyen testin yazma yetkisini (`generation`) düşürür.
  * - Başarı ancak kayıt yazıldıktan sonra dönülür.
@@ -144,6 +144,16 @@ export function createLlmSessionCredentials(
     async clear(): Promise<void> {
       generation++;
       await serial(() => write(null));
+    },
+
+    /** Anahtarı ağa çıkmadan kaydeder; yalnız bu sağlayıcı ve etkin adres için kullanılabilir. */
+    async save(target: LlmConnectionTarget, candidateApiKey: string): Promise<void> {
+      generation++; // süren test, sonucunu bu anahtarın üzerine yazmasın
+      const apiKey = LlmSessionApiKeySchema.safeParse(candidateApiKey);
+      if (!apiKey.success) throw new LlmUserFacingError('API anahtarı geçersiz. Anahtarı yeniden yapıştır.', 'config');
+      const endpoint = tryResolveLlmEndpoint(target.provider, target.endpoint)?.effectiveUrl;
+      if (!endpoint) throw new LlmUserFacingError('Önce geçerli bir sunucu adresi gir.', 'config');
+      await serial(() => write(LlmSessionCredentialSchema.parse({ apiKey: apiKey.data, target: { provider: target.provider, endpoint } })));
     },
 
     async test(

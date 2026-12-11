@@ -461,13 +461,18 @@ function captureTabFields(tab: chrome.tabs.Tab | null): Pick<ExtensionSessionDat
   };
 }
 
-async function startSession(networkDetails = false): Promise<LiveSessionSnapshot> {
-  const tab = await getActiveTab();
-  const address = networkDetails && tab?.url ? networkRequestAddress(tab.url) : undefined;
-  const networkCapture = address ? {
+/** Ağ ayrıntısının kapsamı; boş sekme gibi http(s) olmayan adreste kurulamaz. */
+async function createNetworkScope(url: string | undefined): Promise<NetworkCaptureScope | undefined> {
+  const address = url ? networkRequestAddress(url) : undefined;
+  return address ? {
     id: crypto.randomUUID(), origin: new URL(address).origin, trackedEndpoints: effectiveTrackedEndpoints(await getCaptureSettings()),
     detailOrigins: await readNetworkDetailOrigins(),
   } : undefined;
+}
+
+async function startSession(networkDetails = false): Promise<LiveSessionSnapshot> {
+  const tab = await getActiveTab();
+  const networkCapture = networkDetails ? await createNetworkScope(tab?.url) : undefined;
   // Önce kayıt durumu yazılır, SONRA script enjekte edilir: aksi halde sayfanın ilk olayları
   // recording=false görüp düşerdi.
   const next = await updateSession(async (previous) => {
@@ -479,6 +484,7 @@ async function startSession(networkDetails = false): Promise<LiveSessionSnapshot
       ...captureTabFields(tab),
       recording: true,
       startedAt: new Date().toISOString(),
+      ...(networkDetails ? { networkDetailsRequested: true } : {}),
       ...(networkCapture ? { networkCapture } : {}),
     };
   });
@@ -492,6 +498,22 @@ async function stopSession(): Promise<LiveSessionSnapshot> {
   const stopped = await updateSession((current) => (current.recording ? { ...current, recording: false } : null));
   await endPageCapture(stopped);
   return toSnapshot(stopped);
+}
+
+/** "Kaydı sil": yalnız süren kayıt silinir; az önce pakete dönüşen kanıt korunur. */
+async function discardSession(): Promise<LiveSessionSnapshot> {
+  await captureBugChain;
+  const discarded: ExtensionSessionData[] = [];
+  const next = await updateSession((current) => {
+    if (!current.recording) return null;
+    discarded.push(current);
+    return { ...DEFAULT_SESSION_DATA };
+  });
+  for (const session of discarded) {
+    await sessionShotsStore.clear().catch(() => undefined);
+    await endPageCapture(session);
+  }
+  return toSnapshot(next);
 }
 
 async function resolveSessionTab(session: ExtensionSessionData) {
@@ -759,11 +781,15 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!plan.inject && !metaChanged) return;
   void (async () => {
     // Gezinme sonrası oturumun sekme URL'i/başlığı güncel kalsın (ilk URL'de donmasın)
-    const session = await updateSession((cur) => {
+    const session = await updateSession(async (cur) => {
       if (!cur.recording || cur.tabId !== tabId) return null;
-      if (!metaChanged || (tab.url === cur.tabUrl && tab.title === cur.tabTitle)) return null;
+      // Kayıt boş sekmede başladıysa istenen ağ ayrıntısı ilk http(s) adreste kurulur
+      const networkCapture = cur.networkDetailsRequested && !cur.networkCapture ? await createNetworkScope(tab.url) : undefined;
+      const sameMeta = !metaChanged || (tab.url === cur.tabUrl && tab.title === cur.tabTitle);
+      if (sameMeta && !networkCapture) return null;
       return {
         ...cur,
+        ...(networkCapture ? { networkCapture } : {}),
         ...(tab.url ? { tabUrl: tab.url } : {}),
         ...(tab.title ? { tabTitle: tab.title } : {}),
       };
@@ -836,6 +862,10 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
       }
       case 'STOP_SESSION': {
         sendResponse(await stopSession());
+        return;
+      }
+      case 'DISCARD_SESSION': {
+        sendResponse(await discardSession());
         return;
       }
       case 'GET_LIVE_NETWORK': {
@@ -930,12 +960,10 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         return;
       }
       case 'CLEAR_PENDING_BUNDLE': {
-        // "Yeni kayıt": saklanan bulgu, oturum görselleri ve henüz bulguya dönüşmemiş tampon birlikte atılır
+        // "Yeni kayıt": saklanan bulgu silinir. Süren kaydın topladıkları o bulguya ait değildir, dokunulmaz
         await bundleStore.clear().catch(() => undefined);
-        await sessionShotsStore.clear().catch(() => undefined);
-        await updateSession((s) => s.recording
-          ? { ...s, ...DEFAULT_SESSION_DATA, recording: true, selectedNetworkRequestIds: [], networkRevision: (s.networkRevision ?? 0) + 1, untrackedCount: 0, errorHosts: [] }
-          : { ...DEFAULT_SESSION_DATA });
+        const { recording } = await updateSession((s) => (s.recording ? null : { ...DEFAULT_SESSION_DATA }));
+        if (!recording) await sessionShotsStore.clear().catch(() => undefined);
         sendResponse(true);
         return;
       }

@@ -10,11 +10,10 @@ import {
   type ResolvedPerformanceThresholds,
 } from '@qa-copilot/core';
 import type { BundleSetter, EvidenceSelection } from '../flow-types.js';
-import { formatEvidenceTime } from '../timeline.js';
 import { NetworkErrorInspector, StepTimelineList } from './EvidenceInspectors.js';
 import { ScreenshotEditButton } from './ScreenshotEditButton.js';
-import { NetworkRequestDetails } from './NetworkRequestDetails.js';
-import { MissingNetworkDetails, type NetworkDetailOriginsControl } from './MissingNetworkDetails.js';
+import { NetworkRequestList } from './NetworkRequestList.js';
+import type { NetworkDetailOriginsControl } from './MissingNetworkDetails.js';
 import { PerformanceRow } from './PerformanceRow.js';
 
 /**
@@ -40,8 +39,10 @@ export interface CaptureStepProps {
   /** Adım 1 inceleyicisinde gösterilen maskelenmiş (ham olmayan) hata kayıtları. */
   maskedErrors: { networkErrors: NetworkError[]; consoleErrors: ConsoleError[] };
   maskedRequests: NetworkRequest[];
+  /** Açık performans ayrıntısında gösterilen maskelenmiş ölçümler. */
+  maskedPerformance: EvidenceBundle['performance'];
   selectedRequestCount: number;
-  onNetworkRequestToggle: (id: string, checked: boolean) => void;
+  onNetworkRequestToggle: (ids: string[], checked: boolean) => void;
   /** Ayrıntısı olmayan çağrıda "Bu servisin ayrıntılarını kaydet" (eklenti). */
   detailOrigins?: NetworkDetailOriginsControl | undefined;
   onExplicitFileToggle: (id: string, checked: boolean) => void;
@@ -68,6 +69,8 @@ export interface CaptureStepProps {
   pasteInput: string;
   onPasteInputChange: (value: string) => void;
   onIngestText: (text: string, filename: string, sizeBytes: number) => void;
+  /** Dosya pencerenin üzerinde sürükleniyor: nereye bırakılacağı görünür. */
+  draggingFile?: boolean;
   /** Platforma göre yapıştırma kısayolu metni (ör. ⌘V / Ctrl+V). */
   pasteShortcut?: string | undefined;
 }
@@ -84,6 +87,7 @@ export function CaptureStep({
   activeErrorCount,
   maskedErrors,
   maskedRequests,
+  maskedPerformance,
   selectedRequestCount,
   onNetworkRequestToggle,
   detailOrigins,
@@ -109,21 +113,25 @@ export function CaptureStep({
   onPasteInputChange,
   onIngestText,
   pasteShortcut = '⌘V',
+  draggingFile = false,
 }: CaptureStepProps) {
   // Boş kategori seçilemez: işaret yalnızca pakete gerçekten bir şey giriyorsa görünür (alt çubuğun sayımıyla aynı).
   // Seçim tercihi korunur; kanıt gelince işaret kendiliğinden görünür.
   const has = { screenshot: screenshotFiles.length > 0, errors: activeErrorCount > 0, steps: bundle.steps.length > 0 };
   const requestCount = bundle.networkRequests?.length ?? 0;
   const requestsOpen = expanded === 'networkRequests';
-  const selectedRequests = new Set(selected.networkRequestIds);
   return (
     <>
       <div>
         <h1 className="qc-page-title" tabIndex={-1}>Pakete dahil edilecek kanıtları seç</h1>
-        <p className="qc-page-sub">İstemiyorsan işaretini kaldır, dosya ekle veya {pasteShortcut} ile yapıştır.</p>
+        <p className="qc-page-sub">
+          {draggingFile
+            ? 'Eklemek için dosyayı bırak.'
+            : `İstemediğinin işaretini kaldır. Dosyayı sürükle veya ${pasteShortcut} ile yapıştır.`}
+        </p>
       </div>
 
-      <div className="qc-card is-focus">
+      <div className={`qc-card is-focus${draggingFile ? ' is-dragover' : ''}`}>
         {/* Ekran görüntüleri */}
         <div
           className={`qc-list-row is-selectable ${!has.screenshot ? 'is-empty' : !selected.screenshot ? 'is-unchecked' : ''}`}
@@ -284,7 +292,7 @@ export function CaptureStep({
                 ? ` (${bundle.noiseFilteredCount} normal kayıt elendi)`
                 : ''}
               {bundle.untrackedCount
-                ? ` · ${bundle.untrackedCount} hata izleme listesi dışında kaldı`
+                ? `, ${bundle.untrackedCount} hata izleme listesi dışında kaldı`
                 : ''}
             </div>
             {expanded === 'errors' && (
@@ -322,41 +330,12 @@ export function CaptureStep({
               </div>
               <div className="qc-row-meta">{requestCount} istek, {selectedRequestCount} seçili</div>
               {requestsOpen && (
-                <ul className="qc-request-list" aria-label="Ağ istekleri">
-                  {maskedRequests.map((request) => (
-                    <li key={request.id}>
-                      <label className="qc-request-option">
-                        <input
-                          type="checkbox"
-                          className="qc-checkbox"
-                          checked={selectedRequests.has(request.id)}
-                          onChange={(event) => onNetworkRequestToggle(request.id, event.target.checked)}
-                        />
-                        <span className="qc-minw-0">
-                          <code className="qc-mono">{request.method} {request.url}</code>
-                          <span className="qc-row-meta">
-                            {request.status}, {formatEvidenceTime(request.timestamp)}
-                            {request.durationMs !== undefined ? `, ${request.durationMs} ms` : ''}
-                          </span>
-                        </span>
-                      </label>
-                      {request.bodyCapture ? (
-                        <details>
-                          <summary>İstek ayrıntıları</summary>
-                          <NetworkRequestDetails entry={request} />
-                        </details>
-                      ) : (
-                        <MissingNetworkDetails url={request.url} live={false} control={detailOrigins} />
-                      )}
-                      {request.responsePreview && (
-                        <details>
-                          <summary>Maskelenmiş yanıt kesiti</summary>
-                          <pre className="qc-code">{request.responsePreview}</pre>
-                        </details>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <NetworkRequestList
+                  requests={maskedRequests}
+                  selectedIds={new Set(selected.networkRequestIds)}
+                  onToggle={onNetworkRequestToggle}
+                  detailOrigins={detailOrigins}
+                />
               )}
             </div>
           </div>
@@ -428,7 +407,7 @@ export function CaptureStep({
         {/* Performans (yalnızca ölçüm varsa; docs/15) */}
         {bundle.performance && (
           <PerformanceRow
-            perf={bundle.performance}
+            perf={maskedPerformance ?? bundle.performance}
             steps={bundle.steps}
             thresholds={performanceThresholds}
             selected={performanceSelected}
@@ -475,7 +454,7 @@ export function CaptureStep({
               <span>
                 {[bundle.environment.browser, bundle.environment.os, bundle.environment.device]
                   .filter(Boolean)
-                  .join(', ') || bundle.channel}
+                  .join(', ') || 'Ortam bilgisi yok'}
               </span>
               {otherFiles.length > 0 && <span>{otherFiles.length} ek dosya</span>}
             </div>
@@ -539,7 +518,8 @@ export function CaptureStep({
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
-                className="qc-btn qc-btn-sm qc-btn-primary"
+                className="qc-btn qc-btn-sm"
+                disabled={pasteInput.trim() === ''}
                 onClick={() => {
                   onIngestText(pasteInput, 'yapıştırılan-kanıt.txt', pasteInput.length);
                   onPasteInputChange('');

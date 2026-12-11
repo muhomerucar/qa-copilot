@@ -20,6 +20,7 @@ export interface SessionStorageLike {
 export type ExtensionLlmMessage = Extract<
   ExtensionRequestMessage,
   | { type: 'LLM_HAS_KEY' }
+  | { type: 'LLM_SAVE_KEY' }
   | { type: 'LLM_CLEAR_KEY' }
   | { type: 'LLM_ABORT' }
   | { type: 'LLM_TEST_CONNECTION' }
@@ -31,6 +32,7 @@ export type ExtensionLlmMessage = Extract<
 export function isExtensionLlmMessage(msg: ExtensionRequestMessage): msg is ExtensionLlmMessage {
   return (
     msg.type === 'LLM_HAS_KEY' ||
+    msg.type === 'LLM_SAVE_KEY' ||
     msg.type === 'LLM_CLEAR_KEY' ||
     msg.type === 'LLM_ABORT' ||
     msg.type === 'LLM_TEST_CONNECTION' ||
@@ -78,6 +80,15 @@ export function createExtensionLlmHandler(
         const target: LlmConnectionTarget = msg.target;
         const has = await credentials.has(target);
         sendResponse({ ok: true, data: has } satisfies JiraRpcResponse<boolean>);
+        return;
+      }
+      case 'LLM_SAVE_KEY': {
+        try {
+          await credentials.save(msg.target, msg.apiKey);
+          sendResponse({ ok: true, data: true } satisfies JiraRpcResponse<boolean>);
+        } catch (err) {
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) } satisfies JiraRpcResponse<never>);
+        }
         return;
       }
       case 'LLM_CLEAR_KEY': {

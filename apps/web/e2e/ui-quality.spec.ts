@@ -81,7 +81,7 @@ for (const vp of [
       await expect(page.locator('body')).not.toContainText('REST API v2');
 
       // Tek görsel düzenleme kontrolü -> aç, WCAG kontrol et, Escape ile kapat
-      const blurBtn = page.getByRole('button', { name: 'Gizle veya vurgula' });
+      const blurBtn = page.getByRole('button', { name: 'Görseli düzenle' });
       await expect(blurBtn).toHaveCount(1);
       await blurBtn.click();
       await expect(page.getByRole('dialog')).toBeVisible();
@@ -226,7 +226,7 @@ test.describe('BlurModal odak kararlılığı', () => {
     await page.locator('input[type="file"][accept*=".har"]').setInputFiles(`${test.info().project.testDir}/fixtures/network-review.har`);
     await expect(page.locator('.qc-toast')).toHaveCount(1);
 
-    await page.getByRole('button', { name: 'Gizle veya vurgula' }).click();
+    await page.getByRole('button', { name: 'Görseli düzenle' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     const closeBtn = page.getByRole('button', { name: 'Kapat', exact: true });
     await expect(closeBtn).toBeFocused(); // açılışta odak modal içinde
@@ -251,7 +251,7 @@ for (const { width, colorScheme } of [
     await page.emulateMedia({ colorScheme });
     await page.goto('/');
     await page.getByRole('button', { name: 'Örnek vakayla dene' }).click();
-    const entry = page.getByRole('button', { name: 'Gizle veya vurgula', exact: true });
+    const entry = page.getByRole('button', { name: 'Görseli düzenle', exact: true });
     await expect(entry).toBeVisible();
     await expect(entry).toHaveAttribute('aria-haspopup', 'dialog');
     await expect(page.locator('.qc-toast')).toHaveCount(0);
@@ -297,32 +297,107 @@ for (const { width, colorScheme } of [
   });
 }
 
+/** Her komşu pikseli farklı renkte 240×160 görsel ekler. */
+async function addPatternImage(page: import('@playwright/test').Page) {
+  await page.locator('input[type="file"][accept*=".har"]').evaluate(async (input: HTMLInputElement) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d')!;
+    const pattern = ctx.createImageData(canvas.width, canvas.height);
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        const offset = (y * canvas.width + x) * 4;
+        pattern.data.set((x + y) % 2 ? [40, 180, 70, 255] : [170, 35, 100, 255], offset);
+      }
+    }
+    ctx.putImageData(pattern, 0, 0);
+    const png = await fetch(canvas.toDataURL()).then((response) => response.blob());
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([png], 'klavye-maskesi.png', { type: 'image/png' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+test('320px görsel düzenleyici: yakınlaştırınca seçim doğru yere oturur; silinen vurgu gizlemeyi açmaz', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/');
+  await addPatternImage(page);
+  const editor = page.getByRole('button', { name: 'Görseli düzenle' });
+  await editor.click();
+  const dialog = page.getByRole('dialog', { name: 'Görseli düzenle' });
+  const canvas = dialog.locator('canvas');
+  await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width)).toBe(240);
+  const frame = dialog.getByRole('group', { name: 'Görsel alan seçimi' });
+  const fit = (await canvas.boundingBox())!.width;
+  const zoomIn = dialog.getByRole('button', { name: 'Yakınlaştır' });
+  for (let i = 0; i < 4; i++) await zoomIn.click();
+  await expect(zoomIn).toBeDisabled();
+  expect((await canvas.boundingBox())!.width).toBeCloseTo(fit * 4, 0);
+  expect(await frame.evaluate((el) => el.scrollWidth > el.clientWidth && el.scrollLeft > 0)).toBe(true);
+  await assertNoHorizontalOverflow(page);
+  await assertWcagAA(page, '320px / Yakınlaştırılmış görsel düzenleme');
+
+  // Çerçevenin ortası, yakınlaştırılmış görselin de ortasıdır: 120, 80
+  await frame.scrollIntoViewIfNeeded();
+  const view = (await frame.boundingBox())!;
+  const cx = view.x + view.width / 2;
+  const cy = view.y + view.height / 2;
+  const drag = async (half: number) => {
+    await page.mouse.move(cx - half, cy - half);
+    await page.mouse.down();
+    await page.mouse.move(cx + half, cy + half, { steps: 5 });
+    await page.mouse.up();
+  };
+  await drag(40);
+  await expect(dialog.getByText('1 alan gizlenecek')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Vurgula', exact: true }).click();
+  await drag(60);
+  await page.keyboard.press('Escape');
+  const ask = page.getByRole('alertdialog', { name: 'Kaydetmeden kapatılsın mı?' });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Vazgeç' }).click();
+  await dialog.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const image = page.getByRole('img', { name: 'Yakalanan ekran görüntüsü' });
+  const read = () => image.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const out = document.createElement('canvas');
+    out.width = img.naturalWidth;
+    out.height = img.naturalHeight;
+    const ctx = out.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const colors = (x: number, y: number, w: number, h: number) => {
+      const { data } = ctx.getImageData(x, y, w, h);
+      const found = new Set<string>();
+      for (let i = 0; i < data.length; i += 4) found.add([...data.slice(i, i + 3)].join());
+      return found.size;
+    };
+    return { size: [out.width, out.height], middle: colors(116, 76, 8, 8), whole: colors(0, 0, out.width, out.height), corner: colors(0, 0, 8, 8) };
+  });
+  const marked = await read();
+  expect(marked).toMatchObject({ size: [240, 160], middle: 1, corner: 2 });
+
+  await editor.click();
+  await dialog.getByRole('button', { name: 'Vurgu 1, sil' }).click();
+  await dialog.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(dialog).toHaveCount(0);
+  const cleared = await read();
+  expect(cleared).toMatchObject({ size: [240, 160], middle: 1, corner: 2 });
+  // Desenin iki rengi ve gizleme bloğu kalır; çerçevenin renkleri gider
+  expect(cleared.whole).toBe(3);
+  expect(marked.whole).toBeGreaterThan(3);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`320px görsel düzenleyici (${colorScheme}): klavyeyle seçilen alan kaydedilen PNG'de piksellenir`, async ({ page }) => {
+  test(`320px görsel düzenleyici (${colorScheme}): klavyeyle seçilen alan kaydedilen PNG'de kapatılır`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 780 });
     await page.emulateMedia({ colorScheme });
     await page.goto('/');
-    // Her komşu piksel farklı renkte. Maskenin içi eşitlenmeli, dışındaki örnekler korunmalı.
-    await page.locator('input[type="file"][accept*=".har"]').evaluate(async (input: HTMLInputElement) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 240;
-      canvas.height = 160;
-      const ctx = canvas.getContext('2d')!;
-      const pattern = ctx.createImageData(canvas.width, canvas.height);
-      for (let y = 0; y < canvas.height; y++) {
-        for (let x = 0; x < canvas.width; x++) {
-          const offset = (y * canvas.width + x) * 4;
-          pattern.data.set((x + y) % 2 ? [40, 180, 70, 255] : [170, 35, 100, 255], offset);
-        }
-      }
-      ctx.putImageData(pattern, 0, 0);
-      const png = await fetch(canvas.toDataURL()).then((response) => response.blob());
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([png], 'klavye-maskesi.png', { type: 'image/png' }));
-      input.files = transfer.files;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-
+    // Maskenin içi eşitlenmeli, dışındaki örnekler korunmalı.
+    await addPatternImage(page);
     const image = page.getByRole('img', { name: 'Yakalanan ekran görüntüsü' });
     const samplePixels = () => image.evaluate(async (img: HTMLImageElement) => {
       await img.decode();
@@ -336,14 +411,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
     const original = await samplePixels();
     expect(original[0]).not.toEqual(original[1]);
-    const editor = page.getByRole('button', { name: 'Gizle veya vurgula' });
+    const editor = page.getByRole('button', { name: 'Görseli düzenle' });
     await editor.press('Enter');
     const dialog = page.getByRole('dialog');
     const selection = dialog.getByRole('group', { name: 'Görsel alan seçimi' });
     const canvas = dialog.locator('canvas');
     await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.width)).toBe(240);
 
-    for (let tab = 0; tab < 3; tab++) await page.keyboard.press('Tab');
+    for (let tab = 0; tab < 4; tab++) await page.keyboard.press('Tab');
     await expect(selection).toBeFocused();
     await expect(selection).toHaveCSS('outline-style', 'solid');
     await expect(selection).toHaveAccessibleDescription(/Enter/);
@@ -383,6 +458,54 @@ for (const colorScheme of ['light', 'dark'] as const) {
     expect(masked.slice(2)).toEqual(original.slice(2));
   });
 }
+
+test('aynı anda eklenen üç görselde uyarı çıkmaz; paket özeti bulunan kategorileri sayar ve not değişince kontrol yenilenir', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  await page.locator('input[type="file"][accept*=".har"]').setInputFiles(
+    ['a.png', 'b.png', 'c.png'].map((name) => ({ name, mimeType: 'image/png', buffer: png })),
+  );
+  await expect(page.getByText('Ekran görüntüleri (3)')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // Pakette yalnızca görsel ve ortam var
+  await expect(page.getByRole('complementary', { name: 'Paket özeti' })).toContainText('2/2 kategori');
+
+  const steps = page.getByRole('navigation', { name: 'Bulgu kaydı adımları' });
+  await steps.getByRole('button', { name: /Kontrol Et/ }).click();
+  await steps.getByRole('button', { name: /Bulgu Kaydı/ }).click();
+  await expect(steps.getByRole('button', { name: /Kontrol Et.*tamamlandı/ })).toBeVisible();
+  await steps.getByRole('button', { name: /Yakala/ }).click();
+  await page.getByRole('textbox', { name: /Kısa notun/ }).fill('Müşteri adı ekranda göründü');
+  await steps.getByRole('button', { name: /Bulgu Kaydı/ }).click();
+  await expect(steps.getByRole('button', { name: /Kontrol Et.*kapsam değişti/ })).toBeVisible();
+});
+
+test('geç yüklenen ekranlar açılıştan sonra tıklamadan önce hazırlanır', async ({ page }) => {
+  const prepared = page.waitForRequest(/\/assets\/SettingsView-.*\.js/);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Örnek vakayla dene' })).toBeVisible();
+  await prepared;
+});
+
+test('geç yüklenen ekran indirilemezse uygulama çökmez; kanıt korunur ve yeniden denenebilir', async ({ page }) => {
+  const chunks = /\/assets\/(SettingsView|GuideModal)-.*\.js/;
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.route(chunks, (route) => route.abort());
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Örnek vakayla dene' }).click();
+  await page.getByRole('button', { name: 'Ayarlar' }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Ayarlar yüklenemedi');
+  await assertNoHorizontalOverflow(page);
+  await assertWcagAA(page, '320px / Ayarlar yüklenemedi');
+
+  await page.unroute(chunks);
+  await alert.getByRole('button', { name: 'Tekrar dene' }).click();
+  await expect(page.getByRole('heading', { name: 'Ayarlar', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: /Teste dön/ }).click();
+  await expect(page.getByRole('navigation', { name: 'Bulgu kaydı adımları' })).toBeVisible();
+});
 
 test.describe('Canlı LLM ekran görüntüsü rızası: 320px Reflow & Light/Dark WCAG AA', () => {
   for (const width of [320, 420]) {

@@ -29,6 +29,31 @@ describe('reviewScopeKey: gizlilik kontrolünün hangi kapsam için yapıldığ�
   });
 });
 
+describe('reviewScopeKey: not ve maskeleme kuralları', () => {
+  const base = { ...createSampleEvidenceBundle('data:image/png;base64,AAAA'), userNote: 'Kupon hata verdi' };
+  const ON = { enableBuiltinTckn: true, enableBuiltinIban: true, enableBuiltinCreditCard: true, enableBuiltinJwt: true };
+  const key = (note: string | undefined, rules: Parameters<typeof reviewScopeKey>[3] = ON) =>
+    reviewScopeKey({ ...base, userNote: note }, ALL, false, rules);
+
+  it('not değişince, eklenince ve silinince kapsam değişir; yalnızca boşluk farkı değiştirmez', () => {
+    expect(key('Müşteri Ayşe Yılmaz, oda 412')).not.toBe(key('Kupon hata verdi'));
+    expect(key(undefined)).not.toBe(key('Kupon hata verdi'));
+    expect(key('  ')).toBe(key(undefined));
+    expect(key('Kupon hata verdi ')).toBe(key('Kupon hata verdi'));
+  });
+
+  it('herhangi bir kural kapatılınca ya da ekip kuralı değişince kapsam değişir', () => {
+    const open = key('not');
+    for (const rule of Object.keys(ON)) expect(key('not', { ...ON, [rule]: false }), rule).not.toBe(open);
+    expect(key('not', { ...ON, customRules: [{ name: 'Müşteri no', pattern: 'M-\\d+', placeholderPrefix: 'MUSTERI' }] })).not.toBe(open);
+    expect(key('not', { ...ON })).toBe(open);
+  });
+
+  it('maskelenmiş saklanan not aynı anahtarı verir (panel yeniden açılınca onay düşmez)', () => {
+    expect(key('Test: [REDACTED:EMAIL_2] ile denendi')).toBe(key('Test: tester@example.test ile denendi'));
+  });
+});
+
 describe('privacyReviewState', () => {
   it('kontrol yoksa pending, aynı kapsamsa done, kapsam değiştiyse stale', () => {
     expect(privacyReviewState(null, 'k1')).toBe('pending');

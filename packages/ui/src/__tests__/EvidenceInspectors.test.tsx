@@ -100,7 +100,23 @@ describe('NetworkErrorInspector (Dalga 8.3)', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText(/\[REDACTED:HEADER_SECRET_1\]/)).toBeInTheDocument();
     expect(screen.getByText(/\[REDACTED:EMAIL_1\]/)).toBeInTheDocument();
-    expect(screen.getByText(/14:20:07, 14:20:09/)).toBeInTheDocument();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['1. 14:20:07, 412 ms', '2. 14:20:09, 390 ms']);
+  });
+
+  it('×N içindeki her tekrarın kendi ayrıntısı açılır ve ana hata seçilebilir', async () => {
+    const onPrimary = vi.fn();
+    const onCopy = vi.fn();
+    render(
+      <NetworkErrorInspector networkErrors={MASKED_NET} consoleErrors={[]} onCopyText={onCopy} onPrimaryNetworkErrorChange={onPrimary} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /^500 POST \/api\/cart\/coupon/i }));
+    await userEvent.selectOptions(screen.getByLabelText('Gösterilen tekrar'), '2. 14:20:09, 390 ms');
+    expect(screen.getByText('https://shop.example.test/api/cart/coupon?retry=1')).toBeVisible();
+    expect(screen.queryByText(/\[REDACTED:HEADER_SECRET_1\]/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'cURL olarak kopyala' }));
+    expect(onCopy.mock.calls[0]?.[0]).toContain('retry=1');
+    await userEvent.click(screen.getByRole('button', { name: 'Ana hata olarak seç' }));
+    expect(onPrimary).toHaveBeenCalledWith(1);
   });
 
   it('tek tıkla kopyalama yalnızca maskelenmiş veriyi onCopyText ile iletir', async () => {

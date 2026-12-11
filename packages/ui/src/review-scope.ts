@@ -1,4 +1,5 @@
 import type { EvidenceBundle } from '@qa-copilot/core';
+import { redactText, type RedactionOptions } from '@qa-copilot/redaction';
 import type { EvidenceSelection } from './flow-types.js';
 
 /**
@@ -9,7 +10,7 @@ import type { EvidenceSelection } from './flow-types.js';
  */
 export type PrivacyReviewState = 'pending' | 'done' | 'stale';
 
-type ScopeBundle = Pick<EvidenceBundle, 'id' | 'files' | 'steps' | 'networkErrors' | 'networkRequests' | 'consoleErrors' | 'performance'>;
+type ScopeBundle = Pick<EvidenceBundle, 'id' | 'files' | 'steps' | 'networkErrors' | 'networkRequests' | 'consoleErrors' | 'performance' | 'userNote'>;
 
 /** İki bağımsız 32 bit karma (FNV-1a + djb2): kısa, kararlı ve içerik/kimlik sızdırmayan kapsam parmak izi. */
 export function fingerprint(raw: string): string {
@@ -24,10 +25,20 @@ export function fingerprint(raw: string): string {
 }
 
 /**
- * Kontrolün hangi kapsam için yapıldığını tanımlar: paket kimliği, kategori seçimi, dosya kümesi ve
- * adım/ağ/konsol olay sayıları. Bunlardan biri değişirse eski kontrol geçerli sayılmaz.
+ * Kontrolün hangi kapsam için yapıldığını tanımlar: paket kimliği, kategori seçimi, dosya kümesi, adım/ağ/konsol
+ * olay sayıları, testçinin notu ve maskeleme kuralları. Bunlardan biri değişirse eski kontrol geçerli sayılmaz.
  */
-export function reviewScopeKey(bundle: ScopeBundle, selected: EvidenceSelection, performanceSelected = false): string {
+export function reviewScopeKey(
+  bundle: ScopeBundle,
+  selected: EvidenceSelection,
+  performanceSelected = false,
+  redactionOptions: RedactionOptions = {},
+): string {
+  // Not maskelenmiş saklanır: karma maskelenmiş metinden alınır, panel yeniden açılınca onay düşmez.
+  // Etiket sırası pakete göre değişebildiği için numarasız kullanılır.
+  const note = redactText(bundle.userNote?.trim() ?? '', redactionOptions).sanitized
+    .replace(/\[REDACTED:([A-Z0-9_]+)_\d+\]/gi, '[$1]');
+  const disabledRules = Object.entries(redactionOptions).filter(([, value]) => value === false).map(([rule]) => rule).sort();
   const ids = new Set(selected.networkRequestIds);
   const requests = bundle.networkRequests?.filter((request) => ids.has(request.id)).map((request) => request.id);
   const explicitFileIds = new Set(selected.explicitFileIds);
@@ -48,6 +59,9 @@ export function reviewScopeKey(bundle: ScopeBundle, selected: EvidenceSelection,
       // Performans yalnızca pakette varsa anahtara girer: ölçümsüz paketlerin anahtarı değişmez
       // Etkin seçim (açık tercih ya da kötü kalem varsa kendiliğinden) anahtara girer; aynı içerik aynı anahtarı verir
       ...(bundle.performance ? [`perf:${performanceSelected ? 1 : 0}`] : []),
+      ...(note ? [`note:${note}`] : []),
+      ...(disabledRules.length ? [`off:${disabledRules.join(',')}`] : []),
+      ...(redactionOptions.customRules?.length ? [JSON.stringify(redactionOptions.customRules)] : []),
     ].join('|'),
   );
 }

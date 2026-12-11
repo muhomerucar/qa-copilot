@@ -174,8 +174,8 @@ describe('DynamicFieldInput — tüm Jira alan tipleri ve erişilebilirlik sözl
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getByText('(Otomatik)')).toBeInTheDocument();
-    expect(screen.getByText('(Varsayılanı var)')).toBeInTheDocument();
+    expect(screen.getByText('(otomatik)')).toBeInTheDocument();
+    expect(screen.getByText('(varsayılanı var)')).toBeInTheDocument();
     const input = screen.getByLabelText(/Öncelik/);
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('alert')).toHaveTextContent('Bu alan zorunludur');

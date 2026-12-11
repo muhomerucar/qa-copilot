@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
 
-export interface ConfirmNewRecordDialogProps {
+export interface ConfirmDialogProps {
+  title: string;
+  description: string;
+  confirmLabel: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -8,13 +11,13 @@ export interface ConfirmNewRecordDialogProps {
 const FOCUSABLE_SELECTOR = 'button:not([disabled])';
 
 /**
- * "Yeni kayıt" onayı: paket, saklanan görseller ve taslak geri alınamaz silinir.
+ * Geri alınamaz eylemin onayı ("Yeni kayıt", "Kaydı sil").
  * - `alertdialog`: yıkıcı eylem için; odak açılışta güvenli seçeneğe (Vazgeç) gider.
  * - Escape ve boş alana tıklama vazgeçmektir; Tab/Shift+Tab pencerede kalır.
  * - Kapanışta odak, pencereyi açan düğmeye geri verilir (silme sonrası o düğme yoksa sessizce atlanır).
  * - Mevcut `qc-backdrop` / `qc-modal` + yardımcı sınıflar; yalnızca genişlik için tek kural.
  */
-export function ConfirmNewRecordDialog({ onCancel, onConfirm }: ConfirmNewRecordDialogProps) {
+export function ConfirmDialog({ title, description, confirmLabel, onCancel, onConfirm }: ConfirmDialogProps) {
   const modalRef = useRef<HTMLDivElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const onCancelRef = useRef(onCancel);
@@ -59,26 +62,26 @@ export function ConfirmNewRecordDialog({ onCancel, onConfirm }: ConfirmNewRecord
       className="qc-backdrop"
       role="alertdialog"
       aria-modal="true"
-      aria-labelledby="new-record-title"
-      aria-describedby="new-record-desc"
+      aria-labelledby="confirm-title"
+      aria-describedby="confirm-desc"
       onClick={(e) => {
         if (e.target === e.currentTarget) onCancel();
       }}
     >
       <div className="qc-modal qc-modal-confirm" ref={modalRef}>
         <div className="qc-modal-body">
-          <h2 id="new-record-title" className="qc-m-0 qc-fw-600">
-            Yeni kayıt başlatılsın mı?
+          <h2 id="confirm-title" className="qc-m-0 qc-fw-600">
+            {title}
           </h2>
-          <p id="new-record-desc" className="qc-m-0 qc-text-2">
-            Mevcut paket, ekran görüntüleri ve hazırlanan taslak bu cihazdan silinir. Bu işlem geri alınamaz.
+          <p id="confirm-desc" className="qc-m-0 qc-text-2">
+            {description}
           </p>
           <div className="qc-wrap-row">
             <button ref={cancelRef} type="button" className="qc-btn qc-btn-primary" onClick={onCancel}>
               Vazgeç
             </button>
             <button type="button" className="qc-btn qc-btn-ghost" onClick={onConfirm}>
-              Sil ve yeni kayıt
+              {confirmLabel}
             </button>
           </div>
         </div>

@@ -3,6 +3,8 @@ import { Gauge } from 'lucide-react';
 import {
   PERFORMANCE_RATING_LABELS,
   countPoorPerformance,
+  formatDurationTr,
+  ratePerformance,
   summarizePerformance,
   type PerformanceEvidence,
   type ResolvedPerformanceThresholds,
@@ -85,6 +87,24 @@ export function PerformanceRow({ perf, steps, thresholds, selected, onSelectedCh
                 </li>
               ))}
             </ul>
+            {perf.slowRequests.length > 1 && (
+              <details className="qc-image-editor-keys">
+                <summary className="qc-image-hint">Yavaş istekler ({perf.slowRequests.length})</summary>
+                <ul className="qc-step-trace" aria-label="Yavaş istekler">
+                  {perf.slowRequests.map((request) => {
+                    const rating = ratePerformance('requestMs', request.durationMs, thresholds);
+                    return (
+                      <li className="qc-step-trace-item" key={request.id}>
+                        <span className={`qc-pill${rating === 'poor' ? ' is-danger' : ''}`}>{PERFORMANCE_RATING_LABELS[rating]}</span>
+                        <span className="qc-step-trace-label">
+                          {request.method} {request.url} {formatDurationTr(request.durationMs)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            )}
           </div>
         )}
       </div>

@@ -7,7 +7,7 @@ interface ScreenshotEditButtonProps {
 }
 
 export function ScreenshotEditButton({ onClick, imageNumber, className }: ScreenshotEditButtonProps) {
-  const label = 'Gizle veya vurgula';
+  const label = 'Görseli düzenle';
   return (
     <button
       type="button"

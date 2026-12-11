@@ -163,6 +163,7 @@ describe('BlurModal — Gizle + Vurgula araçları ve Ctrl/⌘+Z geri alma (Dalg
     expect(onSave).toHaveBeenCalledWith('data:image/png;base64,HIGHLIGHTED', 0, {
       blurredAreasCount: 0,
       highlightedAreasCount: 1,
+      highlightLayer: { baseDataUrl: 'data:image/png;base64,HIGHLIGHTED', areas: [{ x: 20, y: 20, w: 100, h: 70 }] },
     });
   });
 
@@ -193,5 +194,167 @@ describe('BlurModal — Gizle + Vurgula araçları ve Ctrl/⌘+Z geri alma (Dalg
       blurredAreasCount: 1,
       highlightedAreasCount: 0,
     });
+  });
+});
+
+describe('BlurModal — gizleme güvencesi', () => {
+  function stubContext(canvas: HTMLCanvasElement) {
+    const fills: { color: string; area: number[] }[] = [];
+    const ctx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 0, globalAlpha: 1,
+      drawImage: vi.fn(), strokeRect: vi.fn(), save: vi.fn(), restore: vi.fn(),
+      fillRect(...area: number[]) { fills.push({ color: this.fillStyle, area }); },
+    };
+    vi.spyOn(canvas, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D as never);
+    return fills;
+  }
+
+  it('görselin kenarında kırpılınca kalmayan alan gizlendi sayılmaz; nedeni görünür', async () => {
+    render(<BlurModal imageDataUrl={IMG} onClose={() => {}} onSave={() => {}} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    drawDrag(canvas, 298, 20, 360, 90);
+    expect(screen.queryByText(/alan gizlenecek/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    expect(screen.getByText('Seçim çok küçük. Daha geniş bir alan sürükle.', { selector: 'p' })).toBeVisible();
+  });
+
+  it('kenardan taşan seçim görselin içinde kalan kısmıyla gizlenir', async () => {
+    render(<BlurModal imageDataUrl={IMG} onClose={() => {}} onSave={() => {}} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    const fills = stubContext(canvas);
+    drawDrag(canvas, 250, 100, 360, 200);
+    expect(screen.getByText('1 alan gizlenecek')).toBeInTheDocument();
+    expect(fills.at(-1)!.area).toEqual([250, 100, 50, 50]);
+  });
+
+  it('gizlenen alan tek renkle kapatılır; özgün piksellerden örnek taşınmaz', async () => {
+    render(<BlurModal imageDataUrl={IMG} onClose={() => {}} onSave={() => {}} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    const fills = stubContext(canvas);
+    drawDrag(canvas, 20, 20, 120, 90);
+    // Tema değişkeni okunamasa da alan boyanır (boş renkle sessizce açık kalmaz)
+    expect(fills.at(-1)).toEqual({ color: expect.stringMatching(/\S/), area: [20, 20, 100, 70] });
+  });
+});
+
+/** Tuvale yazılanları kaydeder; `toDataURL` o ana kadarki dolguları ve çerçeveleri döndürür. */
+function recordCanvas(canvas: HTMLCanvasElement) {
+  let drawn: string[] = [];
+  const ctx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 0, globalAlpha: 1, save: vi.fn(), restore: vi.fn(),
+    drawImage() { drawn = []; },
+    fillRect(...area: number[]) { drawn.push(`dolgu:${area.join()}`); },
+    strokeRect(...area: number[]) { drawn.push(`çerçeve:${area.join()}`); },
+  };
+  vi.spyOn(canvas, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D as never);
+  vi.spyOn(canvas, 'toDataURL').mockImplementation(() => `data:image/png;base64,${drawn.join(';')}`);
+}
+
+describe('BlurModal — sonradan silinebilen vurgu', () => {
+  beforeEach(() => document.documentElement.style.setProperty('--status-danger', 'red'));
+  afterEach(() => document.documentElement.style.removeProperty('--status-danger'));
+
+  it('vurgusuz taban da gizlenmiştir: gizlenen alan iki görselde de kapalı kalır', async () => {
+    const onSave = vi.fn();
+    render(<BlurModal imageDataUrl={IMG} onClose={() => {}} onSave={onSave} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    recordCanvas(canvas);
+    drawDrag(canvas, 10, 10, 80, 60);
+    await userEvent.click(screen.getByRole('button', { name: 'Vurgula' }));
+    drawDrag(canvas, 100, 20, 190, 90);
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    const [dataUrl, , summary] = onSave.mock.calls[0]!;
+    expect(dataUrl).toContain('dolgu:10,10,70,50');
+    expect(dataUrl).toContain('çerçeve:100,20,90,70');
+    expect(summary.highlightLayer.baseDataUrl).toBe('data:image/png;base64,dolgu:10,10,70,50');
+    expect(summary.highlightLayer.areas).toEqual([{ x: 100, y: 20, w: 90, h: 70 }]);
+  });
+
+  it('kayıtlı vurgu silinip kaydedilir; görselde çerçeve ve katman kalmaz', async () => {
+    const onSave = vi.fn();
+    render(<BlurModal imageDataUrl={IMG} highlights={[{ x: 100, y: 20, w: 90, h: 70 }]} onClose={() => {}} onSave={onSave} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    recordCanvas(canvas);
+    expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Vurgu 1, sil' }));
+    expect(screen.getByText('1 vurgu silinecek')).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Görsel alan seçimi' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
+    expect(onSave.mock.calls[0]![0]).not.toContain('çerçeve');
+    expect(onSave.mock.calls[0]![2]).not.toHaveProperty('highlightLayer');
+  });
+
+  it('silinen vurgu geri alınır', async () => {
+    render(<BlurModal imageDataUrl={IMG} highlights={[{ x: 100, y: 20, w: 90, h: 70 }]} onClose={() => {}} onSave={() => {}} />);
+    await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' });
+    await userEvent.click(screen.getByRole('button', { name: 'Vurgu 1, sil' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Geri al' }));
+    expect(screen.getByRole('button', { name: 'Vurgu 1, sil' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Kaydet' })).toBeDisabled();
+  });
+});
+
+describe('BlurModal — görsel boyutu', () => {
+  it.each([
+    [1920, 1080, 1920, 1080],
+    [5120, 2880, 2560, 1440],
+    [1000, 8000, 320, 2560],
+  ])('%i×%i görsel %i×%i kaydedilir', async (w, h, expectedW, expectedH) => {
+    vi.stubGlobal('Image', class { width = w; height = h; onload: (() => void) | null = null; set src(_: string) { queueMicrotask(() => this.onload?.()); } });
+    render(<BlurModal imageDataUrl={IMG} onClose={() => {}} onSave={() => {}} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    vi.spyOn(canvas, 'getContext').mockReturnValue({ drawImage: vi.fn(), fillRect: vi.fn(), strokeRect: vi.fn() } as never);
+    drawDrag(canvas, 10, 10, 11, 11);
+    expect([canvas.width, canvas.height]).toEqual([expectedW, expectedH]);
+  });
+});
+
+describe('BlurModal — onaylı kapatma', () => {
+  it.each(['Escape', 'Kapat', 'boş alan'])('değişiklik varken %s önce sorar; vazgeçince çizim durur', async (way) => {
+    const onClose = vi.fn();
+    render(<BlurModal imageDataUrl={IMG} onClose={onClose} onSave={() => {}} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    drawDrag(canvas, 10, 10, 80, 60);
+    const ask = async () => {
+      if (way === 'Escape') fireEvent.keyDown(document, { key: 'Escape' });
+      else if (way === 'Kapat') await userEvent.click(screen.getByRole('button', { name: 'Kapat' }));
+      else fireEvent.click(screen.getByRole('dialog'));
+    };
+    await ask();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'z', ctrlKey: true });
+    expect(screen.getByText('1 alan gizlenecek')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('1 alan gizlenecek')).toBeVisible();
+
+    await ask();
+    await userEvent.click(screen.getByRole('button', { name: 'Kaydetmeden kapat' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('negatif: değişiklik yoksa sormadan kapanır', () => {
+    const onClose = vi.fn();
+    render(<BlurModal imageDataUrl={IMG} onClose={onClose} onSave={() => {}} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BlurModal — yakınlaştırma', () => {
+  it('görünen genişliği büyütür, kaydedilen boyutu değiştirmez; uçlarda düğme kapanır', async () => {
+    render(<BlurModal imageDataUrl={IMG} onClose={() => {}} onSave={() => {}} />);
+    const canvas = await screen.findByRole('img', { name: 'Ekran görüntüsü önizlemesi' }) as HTMLCanvasElement;
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({ width: 300, height: 150 } as DOMRect);
+    const zoomIn = screen.getByRole('button', { name: 'Yakınlaştır' });
+    expect(screen.getByRole('button', { name: 'Uzaklaştır' })).toBeDisabled();
+    await userEvent.click(zoomIn);
+    expect(canvas).toHaveStyle({ width: '450px' });
+    expect(screen.getByText('1,5×')).toBeVisible();
+    for (let i = 0; i < 3; i++) await userEvent.click(zoomIn);
+    expect(canvas).toHaveStyle({ width: '1200px' });
+    expect(zoomIn).toBeDisabled();
+    expect([canvas.width, canvas.height]).toEqual([300, 150]);
   });
 });

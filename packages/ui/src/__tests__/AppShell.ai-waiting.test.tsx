@@ -159,4 +159,16 @@ describe('AI ile geliştir: ne yapacağı ve beklerken ne olduğu belli', () => 
     await user.click(screen.getByRole('button', { name: 'Bulgu başlığı: öneriye dön' }));
     expect(title.value).toBe('[WEB] AI önerdiği başlık');
   });
+
+  it('sonuç tek kez duyurulur: yalnız bildirim canlı bölgedir, paneldeki satır sessizdir', async () => {
+    const { bridge, finish } = setup();
+    const user = await openStep3(bridge);
+    await user.click(screen.getByRole('button', { name: 'AI ile geliştir' }));
+    await act(async () => finish());
+    await screen.findByText(/^AI \d+ alanı güncelledi: .+\.$/);
+    const announced = [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')]
+      .filter((el) => /AI \d+ alanı güncelledi/.test(el.textContent ?? ''));
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toHaveClass('qc-toast-region');
+  });
 });

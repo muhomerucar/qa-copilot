@@ -247,6 +247,8 @@ export type LlmTestConnectionResponse = ConnectionTestResult;
  */
 export interface LlmHostBridge {
   hasSessionApiKey(target: LlmConnectionTarget): Promise<boolean>;
+  /** Anahtarı bağlantıyı denemeden oturum belleğine yazar; yoksa "Kaydet" düğmesi görünmez. */
+  saveSessionApiKey?(target: LlmConnectionTarget, apiKey: string): Promise<void>;
   clearSessionApiKey(): Promise<void>;
   generateDraft(req: LlmGenerateDraftRequest): Promise<LlmGenerateDraftResponse>;
   summarizeSession(req: LlmSummarizeSessionRequest): Promise<LlmSummarizeSessionResponse>;
@@ -271,6 +273,8 @@ export interface HostBridge {
   getSessionState?(): Promise<LiveSessionSnapshot>;
   startSession?(options?: { networkDetails: boolean }): Promise<LiveSessionSnapshot>;
   stopSession?(): Promise<LiveSessionSnapshot>;
+  /** Süren kaydı durdurur ve topladıklarını siler; yanıt gelmezse hata fırlatır. */
+  discardSession?(): Promise<LiveSessionSnapshot>;
   getLiveNetwork?(startedAt: string): Promise<LiveNetworkSnapshot | null>;
   setLiveNetworkRequestIncluded?(startedAt: string, id: string, included: boolean): Promise<boolean>;
   /** Ayrıntısı (başlık ve gövde) kaydedilecek ek servis kökenleri; izleme listesinden ayrıdır. */

@@ -10,6 +10,8 @@ export interface BundleSummaryAsideProps {
   /** Gizlilik kontrolü durumu: Adım 3'te "hazır" iddiası yalnızca kontrol yapıldıysa kurulur. */
   privacyReview: PrivacyReviewState;
   selectedCount: number;
+  /** Pakette bulunan kanıt kategorisi sayısı (payda). */
+  categoryCount: number;
   activeErrorCount: number;
   totalRedactions: number;
   screenshotCount: number;
@@ -26,6 +28,7 @@ export function BundleSummaryAside({
   step,
   privacyReview,
   selectedCount,
+  categoryCount,
   activeErrorCount,
   totalRedactions,
   screenshotCount,
@@ -56,7 +59,7 @@ export function BundleSummaryAside({
         <div className="qc-kv-row">
           <span className="qc-text-2">Seçili kanıt</span>
           <span className="qc-tabular qc-fw-600">
-            <BumpValue value={selectedCount} className="qc-num" />/4 kategori
+            <BumpValue value={selectedCount} className="qc-num" />/{categoryCount} kategori
           </span>
         </div>
         <div className="qc-kv-row">

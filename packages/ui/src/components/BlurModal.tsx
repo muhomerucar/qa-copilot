@@ -1,6 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Check, EyeOff, Square, Undo2, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { HighlightLayer } from '@qa-copilot/core';
+import { Check, EyeOff, Square, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { isMacPlatform } from '../platform.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
 
 export type AnnotationTool = 'blur' | 'highlight';
 
@@ -14,11 +16,17 @@ export interface CanvasAnnotation {
 
 export interface BlurModalSaveSummary {
   blurredAreasCount: number;
+  /** Bu düzenlemede eklenen vurgular. */
   highlightedAreasCount: number;
+  /** Görselde vurgu kaldıysa vurgusuz (ama gizlenmiş) hâli ve çerçeveleri. */
+  highlightLayer?: HighlightLayer;
 }
 
 export interface BlurModalProps {
+  /** Önceki vurgular verildiyse görselin vurgusuz hâli. */
   imageDataUrl: string;
+  /** Daha önce kaydedilen, silinebilir vurgular. */
+  highlights?: HighlightLayer['areas'] | undefined;
   onClose: () => void;
   /**
    * 2. parametre geriye dönük uyumluluk için YALNIZCA gizlenen (blur) alan sayısını döner;
@@ -29,7 +37,11 @@ export interface BlurModalProps {
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const MIN_PIXELATION_SIDE = 6;
+const MIN_SELECTION_SIDE = 6;
+/** Kaydedilen görselin uzun kenarı bunu aşmaz; daha küçük görsel özgün boyutunda kalır. */
+const MAX_IMAGE_SIDE = 2560;
+const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const;
+const TOO_SMALL = 'Seçim çok küçük. Daha geniş bir alan sürükle.';
 const IMAGE_TOOLS = [
   {
     id: 'blur', label: 'Gizle', description: 'Hassas bilgiyi kapatır.',
@@ -45,6 +57,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function formatZoom(value: number): string {
+  return `${value.toLocaleString('tr-TR')}×`;
+}
+
 function readThemeToken(name: string): string {
   if (typeof window === 'undefined' || typeof document === 'undefined') return '';
   return window.getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -52,13 +68,13 @@ function readThemeToken(name: string): string {
 
 /**
  * Odaklı Görsel Düzenleme (Gizle & Vurgula) Modalı.
- * - "Gizle": seçilen pikseller HTML5 Canvas üzerinde geri alınamaz blok pikselizasyonuyla ezilir
+ * - "Gizle": seçilen alan HTML5 Canvas üzerinde geri alınamaz biçimde tek renkle kapatılır
  *   ve yeni PNG olarak dışa aktarılır (EXIF metadata otomatik silinir).
  * - "Vurgula": hata bölgesini çift halkalı yüksek kontrastlı çerçeveyle işaretler.
  * - İşaretçiyle sürükleme, klavyeyle alan seçimi, Tab odak hapsi ve Ctrl/⌘+Z geri alma destekli.
  * - Sıfır sabit hex renk: tüm çizim renkleri tokens.css değişkenlerinden okunur.
  */
-export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
+export function BlurModal({ imageDataUrl, highlights, onClose, onSave }: BlurModalProps) {
   const editorId = useId();
   const modalRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -66,19 +82,37 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [imageStatus, setImageStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [tool, setTool] = useState<AnnotationTool>('blur');
-  const [annotations, setAnnotations] = useState<CanvasAnnotation[]>([]);
+  const [savedHighlights] = useState<CanvasAnnotation[]>(() =>
+    (highlights ?? []).map((area) => ({ tool: 'highlight', ...area })));
+  const [{ annotations, past }, setEdits] = useState<{ annotations: CanvasAnnotation[]; past: CanvasAnnotation[][] }>(
+    { annotations: savedHighlights, past: [] },
+  );
+  const [zoomIndex, setZoomIndex] = useState(0);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const zoom = ZOOM_LEVELS[zoomIndex]!;
+  /** Pencereye sığan genişlik; yakınlaştırma bunun katıdır. */
+  const fitWidth = useRef(0);
   const [draftRect, setDraftRect] = useState<CanvasAnnotation | null>(null);
   const [keyboardRect, setKeyboardRect] = useState<CanvasAnnotation | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  /** Son sürükleme kullanılamayacak kadar küçüktü: yönerge satırı bunu söyler. */
+  const [tooSmall, setTooSmall] = useState(false);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const undoShortcutLabel = isMacPlatform() ? '⌘Z' : 'Ctrl+Z';
 
   // onClose çoğu zaman satır içi bir fonksiyondur (her render'da yeni kimlik). Efekt ona bağlanırsa üst bileşenin
   // her yeniden render'ında (ör. toast kapanışı) odak yeniden Kapat düğmesine sıçrar: güncel değeri ref'te tut.
-  const onCloseRef = useRef(onClose);
+  // Kaydedilmemiş değişiklik varsa pencere sormadan kapanmaz.
+  const changed = annotations.length !== savedHighlights.length
+    || annotations.some((item, index) => item !== savedHighlights[index]);
+  const requestClose = () => changed ? setConfirmClose(true) : onClose();
+  const requestCloseRef = useRef(requestClose);
+  const confirmCloseRef = useRef(confirmClose);
   useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+    requestCloseRef.current = requestClose;
+    confirmCloseRef.current = confirmClose;
+  });
 
   // Odak yönetimi: açılışta modal içine odaklan, Escape ile kapat, Tab ile odak hapsi kur,
   // Ctrl/⌘+Z ile son işlemi geri al, kapanışta eski odağı geri ver. Yalnızca mount/unmount'ta çalışır.
@@ -87,18 +121,16 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
     closeBtnRef.current?.focus();
 
     function onKeyDown(e: KeyboardEvent) {
+      // Kapatma onayı açıkken klavye onundur
+      if (confirmCloseRef.current) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        onCloseRef.current();
+        requestCloseRef.current();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        setAnnotations((prev) => {
-          if (prev.length === 0) return prev;
-          setAnnouncement('Son çizim geri alındı.');
-          return prev.slice(0, -1);
-        });
+        handleUndo();
         return;
       }
       if (e.key === 'Tab' && modalRef.current) {
@@ -131,7 +163,6 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
     const img = new Image();
     img.onload = () => {
       imgRef.current = img;
-      drawCanvas([], null);
       setImageStatus('ready');
     };
     img.onerror = () => setImageStatus('unavailable');
@@ -146,7 +177,44 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
   useEffect(() => {
     drawCanvas(annotations, draftRect ?? keyboardRect);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [annotations, draftRect, keyboardRect]);
+  }, [annotations, draftRect, keyboardRect, imageStatus]);
+
+  function scrollToCenter(center: { x: number; y: number }) {
+    const frame = frameRef.current;
+    if (!frame) return;
+    frame.scrollLeft = center.x * frame.scrollWidth - frame.clientWidth / 2;
+    frame.scrollTop = center.y * frame.scrollHeight - frame.clientHeight / 2;
+  }
+
+  // Yakınlaştırınca görünümün ortası, klavyeyle seçerken seçim görünür kalır
+  const viewCenter = useRef({ x: 0.5, y: 0.5 });
+  useLayoutEffect(() => scrollToCenter(viewCenter.current), [zoom]);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !keyboardRect) return;
+    scrollToCenter({
+      x: (keyboardRect.x + keyboardRect.w / 2) / canvas.width,
+      y: (keyboardRect.y + keyboardRect.h / 2) / canvas.height,
+    });
+  }, [keyboardRect]);
+
+  function changeZoom(delta: 1 | -1) {
+    const next = clamp(zoomIndex + delta, 0, ZOOM_LEVELS.length - 1);
+    const frame = frameRef.current;
+    const canvas = canvasRef.current;
+    if (next === zoomIndex || !frame || !canvas) return;
+    if (zoom === 1) {
+      fitWidth.current = canvas.getBoundingClientRect().width;
+      viewCenter.current = { x: 0.5, y: 0.5 };
+    } else {
+      viewCenter.current = {
+        x: (frame.scrollLeft + frame.clientWidth / 2) / frame.scrollWidth,
+        y: (frame.scrollTop + frame.clientHeight / 2) / frame.scrollHeight,
+      };
+    }
+    setZoomIndex(next);
+    setAnnouncement(`Yakınlaştırma ${formatZoom(ZOOM_LEVELS[next]!)}`);
+  }
 
   function drawHighlightRect(
     ctx: CanvasRenderingContext2D,
@@ -181,22 +249,21 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
     const canvas = canvasRef.current;
     const img = imgRef.current;
     if (!canvas || !img) return;
-    // Pikselleme her çizimde getImageData ile okur. Bu bayrak yoksa Chrome bir performans uyarısı basar;
-    // eklentide bu uyarı chrome://extensions "Hatalar" listesine düşer.
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const maxW = 1200;
-    const scale = img.width > maxW ? maxW / img.width : 1;
-    canvas.width = Math.round(img.width * scale);
-    canvas.height = Math.round(img.height * scale);
+    const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(img.width, img.height));
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
 
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-    // Önce tüm kalıcı gizlemeler (pikselizasyon), ardından vurgu çerçeveleri çizilir
+    // Önce tüm kalıcı gizlemeler, ardından vurgu çerçeveleri çizilir. Alan tek renkle kapatılır: blok bulanıklaştırma
+    // büyük yazıda okunabilir iz bırakıyordu. Tema değişkeni okunamasa da alan açık kalmaz.
+    ctx.fillStyle = readThemeToken('--canvas-conceal') || 'black';
     for (const item of current) {
       if (item.tool === 'blur') {
-        pixelateRegion(ctx, canvas.width, canvas.height, item);
+        ctx.fillRect(item.x, item.y, item.w, item.h);
       }
     }
     for (const item of current) {
@@ -217,48 +284,22 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
         }
         if (stroke) {
           ctx.strokeStyle = stroke;
-          ctx.lineWidth = 2;
+          ctx.lineWidth = Math.max(2, Math.round(canvas.width / 400));
           ctx.strokeRect(preview.x, preview.y, preview.w, preview.h);
         }
       }
     }
   }
 
-  function pixelateRegion(
-    ctx: CanvasRenderingContext2D,
-    cw: number,
-    ch: number,
-    r: CanvasAnnotation,
-  ) {
-    const x = Math.max(0, Math.round(r.x));
-    const y = Math.max(0, Math.round(r.y));
-    const w = Math.min(cw - x, Math.round(r.w));
-    const h = Math.min(ch - y, Math.round(r.h));
-    if (w < MIN_PIXELATION_SIDE || h < MIN_PIXELATION_SIDE) return;
-
-    const block = 12;
-    const imgData = ctx.getImageData(x, y, w, h);
-    const data = imgData.data;
-
-    for (let py = 0; py < h; py += block) {
-      for (let px = 0; px < w; px += block) {
-        const i = (py * w + px) * 4;
-        const red = data[i] ?? 0;
-        const green = data[i + 1] ?? 0;
-        const blue = data[i + 2] ?? 0;
-        for (let dy = 0; dy < block && py + dy < h; dy++) {
-          for (let dx = 0; dx < block && px + dx < w; dx++) {
-            const j = ((py + dy) * w + (px + dx)) * 4;
-            data[j] = red;
-            data[j + 1] = green;
-            data[j + 2] = blue;
-            data[j + 3] = 255;
-          }
-        }
-      }
-    }
-
-    ctx.putImageData(imgData, x, y);
+  /** Seçimin görselin içinde kalan kısmı; işlenemeyecek kadar küçükse null (gizlendi sayılmaz). */
+  function clipToImage(area: CanvasAnnotation): CanvasAnnotation | null {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const x = clamp(Math.round(area.x), 0, canvas.width);
+    const y = clamp(Math.round(area.y), 0, canvas.height);
+    const w = clamp(Math.round(area.x + area.w), 0, canvas.width) - x;
+    const h = clamp(Math.round(area.y + area.h), 0, canvas.height) - y;
+    return w < MIN_SELECTION_SIDE || h < MIN_SELECTION_SIDE ? null : { tool: area.tool, x, y, w, h };
   }
 
   function getPoint(e: React.PointerEvent<HTMLCanvasElement>) {
@@ -277,6 +318,7 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const pt = getPoint(e);
     dragStart.current = pt;
+    setTooSmall(false);
     setDraftRect({ tool, x: pt.x, y: pt.y, w: 0, h: 0 });
   }
 
@@ -300,14 +342,29 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
       // Zaten bırakılmışsa yoksay
     }
     dragStart.current = null;
-    if (draftRect && draftRect.w > 10 && draftRect.h > 8) {
-      addAnnotation(draftRect);
+    const area = draftRect && clipToImage(draftRect);
+    if (area) {
+      addAnnotation(area);
+    } else {
+      setTooSmall(true);
+      setAnnouncement(TOO_SMALL);
     }
     setDraftRect(null);
   }
 
+  function edit(next: CanvasAnnotation[]) {
+    setEdits((prev) => ({ annotations: next, past: [...prev.past, prev.annotations] }));
+  }
+
+  function removeHighlight(item: CanvasAnnotation) {
+    edit(annotations.filter((other) => other !== item));
+    setAnnouncement('Vurgu silindi.');
+    frameRef.current?.focus();
+  }
+
   function addAnnotation(area: CanvasAnnotation) {
-    setAnnotations((prev) => [...prev, area]);
+    edit([...annotations, area]);
+    setTooSmall(false);
     setAnnouncement(area.tool === 'blur' ? 'Gizlenecek alan eklendi.' : 'Vurgu çerçevesi eklendi.');
   }
 
@@ -322,7 +379,7 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
     const canvas = canvasRef.current;
     if (!canvas || !imgRef.current) return;
     const { width, height } = canvas;
-    if (width < MIN_PIXELATION_SIDE || height < MIN_PIXELATION_SIDE) return;
+    if (width < MIN_SELECTION_SIDE || height < MIN_SELECTION_SIDE) return;
 
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -331,8 +388,8 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
         addAnnotation(keyboardRect);
         setKeyboardRect(null);
       } else {
-        const w = Math.max(MIN_PIXELATION_SIDE, Math.round(width / 4));
-        const h = Math.max(MIN_PIXELATION_SIDE, Math.round(height / 4));
+        const w = Math.max(MIN_SELECTION_SIDE, Math.round(width / 4));
+        const h = Math.max(MIN_SELECTION_SIDE, Math.round(height / 4));
         setKeyboardRect({ tool, x: Math.floor((width - w) / 2), y: Math.floor((height - h) / 2), w, h });
         setAnnouncement('Seçim başladı.');
       }
@@ -356,8 +413,8 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
     if (e.shiftKey) {
       setKeyboardRect({
         ...keyboardRect,
-        w: clamp(keyboardRect.w + dx, MIN_PIXELATION_SIDE, width - keyboardRect.x),
-        h: clamp(keyboardRect.h + dy, MIN_PIXELATION_SIDE, height - keyboardRect.y),
+        w: clamp(keyboardRect.w + dx, MIN_SELECTION_SIDE, width - keyboardRect.x),
+        h: clamp(keyboardRect.h + dy, MIN_SELECTION_SIDE, height - keyboardRect.y),
       });
     } else {
       setKeyboardRect({
@@ -369,29 +426,40 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
   }
 
   function handleUndo() {
-    setAnnotations((prev) => {
-      if (prev.length === 0) return prev;
-      setAnnouncement('Son çizim geri alındı.');
-      return prev.slice(0, -1);
+    setEdits((prev) => {
+      const previous = prev.past.at(-1);
+      if (!previous) return prev;
+      setAnnouncement('Son işlem geri alındı.');
+      return { annotations: previous, past: prev.past.slice(0, -1) };
     });
   }
 
-  const blurredCount = annotations.filter((a) => a.tool === 'blur').length;
-  const highlightedCount = annotations.filter((a) => a.tool === 'highlight').length;
-  const canSave = imageStatus === 'ready' && annotations.length > 0;
+  const blurAreas = annotations.filter((a) => a.tool === 'blur');
+  const highlightAreas = annotations.filter((a) => a.tool === 'highlight');
+  const blurredCount = blurAreas.length;
+  const highlightedCount = highlightAreas.filter((a) => !savedHighlights.includes(a)).length;
+  const removedCount = savedHighlights.filter((a) => !annotations.includes(a)).length;
+  const canSave = imageStatus === 'ready' && changed;
   const pendingSummary = [
     blurredCount > 0 ? `${blurredCount} alan gizlenecek` : '',
     highlightedCount > 0 ? `${highlightedCount} alan vurgulanacak` : '',
+    removedCount > 0 ? `${removedCount} vurgu silinecek` : '',
   ].filter(Boolean).join(', ');
 
   function handleSave() {
     const canvas = canvasRef.current;
     if (!canvas || !canSave) return;
-    drawCanvas(annotations, null);
-    const dataUrl = typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : imageDataUrl;
+    const exportWith = (items: CanvasAnnotation[]) => {
+      drawCanvas(items, null);
+      return canvas.toDataURL('image/png');
+    };
+    // Vurgusuz taban da gizlenmiş görseldir: silinen vurgunun altından özgün piksel çıkmaz
+    const baseDataUrl = highlightAreas.length > 0 ? exportWith(blurAreas) : '';
+    const dataUrl = exportWith(annotations);
     onSave(dataUrl, blurredCount, {
       blurredAreasCount: blurredCount,
       highlightedAreasCount: highlightedCount,
+      ...(baseDataUrl ? { highlightLayer: { baseDataUrl, areas: highlightAreas.map(({ x, y, w, h }) => ({ x, y, w, h })) } } : {}),
     });
   }
 
@@ -402,7 +470,7 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
       aria-modal="true"
       aria-labelledby={`${editorId}-title`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <div className="qc-modal" ref={modalRef}>
@@ -412,7 +480,7 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
             ref={closeBtnRef}
             type="button"
             className="qc-btn qc-btn-sm qc-btn-ghost"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Kapat"
           >
             <X size={16} aria-hidden="true" />
@@ -435,6 +503,7 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
                   aria-describedby={descriptionId}
                   onClick={() => {
                     setTool(id);
+                    setTooSmall(false);
                     setAnnouncement(`${label} aracı seçildi.`);
                   }}
                 >
@@ -448,10 +517,24 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
             })}
           </div>
 
-          <p id={`${editorId}-instruction`} className="qc-image-hint">
-            {IMAGE_TOOLS.find((option) => option.id === tool)?.instruction}
-          </p>
+          <div className="qc-image-editor-bar">
+            <p id={`${editorId}-instruction`} className="qc-image-hint">
+              {tooSmall ? TOO_SMALL : IMAGE_TOOLS.find((option) => option.id === tool)?.instruction}
+            </p>
+            <div className="qc-row-center" role="group" aria-label="Yakınlaştırma">
+              <button type="button" className="qc-icon-btn" aria-label="Uzaklaştır" title="Uzaklaştır"
+                disabled={imageStatus !== 'ready' || zoomIndex === 0} onClick={() => changeZoom(-1)}>
+                <ZoomOut size={16} aria-hidden="true" />
+              </button>
+              <span className="qc-num qc-image-hint">{formatZoom(zoom)}</span>
+              <button type="button" className="qc-icon-btn" aria-label="Yakınlaştır" title="Yakınlaştır"
+                disabled={imageStatus !== 'ready' || zoomIndex === ZOOM_LEVELS.length - 1} onClick={() => changeZoom(1)}>
+                <ZoomIn size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
           <div
+            ref={frameRef}
             className="qc-canvas-frame"
             role="group"
             aria-label="Görsel alan seçimi"
@@ -467,7 +550,8 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
             )}
             <canvas
               ref={canvasRef}
-              className="qc-canvas"
+              className={`qc-canvas${zoom > 1 ? ' qc-canvas-zoomed' : ''}`}
+              style={zoom > 1 ? { width: fitWidth.current * zoom } : undefined}
               hidden={imageStatus !== 'ready'}
               role="img"
               aria-label="Ekran görüntüsü önizlemesi"
@@ -480,6 +564,17 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
               }}
             />
           </div>
+
+          {highlightAreas.length > 0 && (
+            <div className="qc-wrap-row" role="group" aria-label="Vurgular">
+              {highlightAreas.map((item, index) => (
+                <button key={`${item.x}-${item.y}-${item.w}-${item.h}-${index}`} type="button" className="qc-btn qc-btn-sm"
+                  aria-label={`Vurgu ${index + 1}, sil`} onClick={() => removeHighlight(item)}>
+                  Vurgu {index + 1} <X size={14} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
 
           <details className="qc-image-editor-keys">
             <summary className="qc-image-hint" tabIndex={0}>Klavye ile alan seçme</summary>
@@ -500,9 +595,9 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
             <button
               type="button"
               className="qc-btn qc-btn-ghost"
-              disabled={annotations.length === 0}
+              disabled={past.length === 0}
               onClick={handleUndo}
-              title={`Son çizimi geri al (${undoShortcutLabel})`}
+              title={`Son işlemi geri al (${undoShortcutLabel})`}
             >
               <Undo2 size={14} aria-hidden="true" /> Geri al
             </button>
@@ -515,6 +610,15 @@ export function BlurModal({ imageDataUrl, onClose, onSave }: BlurModalProps) {
           {announcement}
         </div>
       </div>
+      {confirmClose && (
+        <ConfirmDialog
+          title="Kaydetmeden kapatılsın mı?"
+          description="Bu görselde yaptığın değişiklikler silinir."
+          confirmLabel="Kaydetmeden kapat"
+          onCancel={() => setConfirmClose(false)}
+          onConfirm={onClose}
+        />
+      )}
     </div>
   );
 }

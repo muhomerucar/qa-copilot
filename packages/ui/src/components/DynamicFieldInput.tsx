@@ -203,7 +203,7 @@ function JiraSearchCombobox({
     : undefined;
 
   return (
-    <div className="qc-stack qc-gap-1" onBlur={(e) => {
+    <div className="qc-stack qc-gap-3" onBlur={(e) => {
       if (!e.currentTarget.contains(e.relatedTarget)) close(multi ? '' : selectedLabel);
     }}>
       {multi && selectedList.length > 0 && (
@@ -293,7 +293,7 @@ function JiraSearchCombobox({
       </div>
 
       {allowAllProjectsToggle && (
-        <label className="qc-checkbox-lbl">
+        <label className="qc-request-option">
           <input
             type="checkbox"
             className="qc-checkbox"
@@ -592,7 +592,7 @@ export function DynamicFieldInput({
           field.id === 'assignee' && currentUser?.username ? (
             <button
               type="button"
-              className="qc-btn qc-btn-secondary qc-btn-sm"
+              className="qc-btn qc-btn-sm"
               onClick={() => onChange(currentUser.username)}
             >
               Bana ata
@@ -750,12 +750,12 @@ export function DynamicFieldInput({
       )}
       {field.autoFilled && (
         <span style={{ fontWeight: 400, fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', marginLeft: 6 }}>
-          (Otomatik)
+          (otomatik)
         </span>
       )}
       {field.hasDefaultValue && (
         <span style={{ fontWeight: 400, fontSize: 'var(--fs-xs)', color: 'var(--text-secondary)', marginLeft: 6 }}>
-          (Varsayılanı var)
+          (varsayılanı var)
         </span>
       )}
     </>
@@ -803,7 +803,7 @@ export function DynamicFieldInput({
   if (isGroupField) {
     return (
       <div>
-        {fieldMetaAction && <div className="qc-report-tools qc-mb-1">{fieldMetaAction}</div>}
+        {fieldMetaAction && <div className="qc-report-tools">{fieldMetaAction}</div>}
         <fieldset className="qc-fieldset" aria-describedby={hasErr ? errId : undefined}>
           <legend id={`${inputId}-lbl`} className="qc-label">
             {labelContent}

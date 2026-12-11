@@ -21,7 +21,7 @@ export interface UseAiDraftArgs {
   aiCanSendScreenshot: boolean;
   /** Görsel kümesi değişince verilen rıza taşınmasın diye efekt anahtarı. */
   sanitizedImageIdsKey: string;
-  setExternalDraft: (draft: BugDraft | null) => void;
+  setExternalDraft: (draft: BugDraft | null, tone?: DraftTone) => void;
   notify: (message: string) => void;
   /** Hedef anahtarı köprüde geçersizse/eksikse UI hazır durumunu senkronlar. */
   onKeyRequired?: (() => void) | undefined;
@@ -134,7 +134,7 @@ export function useAiDraft({
         return;
       }
       // Testçinin elle yazdığı alanlar korunur. "Öneriye dön" AI'nın önerisini getirir.
-      setExternalDraft(res.draft);
+      setExternalDraft(res.draft, tone);
       const { visibleDraft: before, editedFields: edited } = latestRef.current;
       const changed = before ? changedDraftFields(before, res.draft, edited) : [];
       setAiChanges({ draft: res.draft, fields: new Set(changed) });

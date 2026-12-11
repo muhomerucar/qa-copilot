@@ -98,6 +98,30 @@ it('web panelinde sekme görünür ve eklenti gerektiğini söyler', async () =>
   await userEvent.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
   expect(screen.getByText('Tarayıcı eklentisi gerekiyor')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Jira ayarlarını aç' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Bulgu kaydına dön' }));
+  expect(screen.getByRole('tab', { name: 'Bulgu kaydı' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('button', { name: 'Örnek vakayla dene' })).toBeVisible();
+});
+
+it('kanıt eklemeden yalnız koşum sonucu kaydedilir', async () => {
+  const { saveExecutionEvidence } = setup({}, true, null, undefined, {
+    listExecutionStatuses: vi.fn().mockResolvedValue(['PASS', 'FAIL']),
+    getExecutionRunStatus: vi.fn().mockResolvedValue('TODO'),
+  });
+  const user = userEvent.setup();
+  await openExecutionWithIds(user);
+  await screen.findByRole('option', { name: 'Geçti (PASS)' });
+  expect(screen.queryByRole('button', { name: 'Koşuma kaydet' })).not.toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('Koşum sonucu'), 'PASS');
+  const save = screen.getByRole('button', { name: 'Koşuma kaydet' });
+  expect(save).toHaveClass('qc-btn-primary');
+  expect(screen.getByRole('button', { name: 'Ekran görüntüsü al' })).not.toHaveClass('qc-btn-primary');
+  await user.click(save);
+  expect(await screen.findByText('QA-10 / QA-20 koşumunun sonucu “Geçti (PASS)” olarak kaydedildi.')).toBeVisible();
+  expect(saveExecutionEvidence.mock.calls[0]?.[1]).toEqual({
+    executionId: 'QA-10', scenarioId: 'QA-20', outcome: { status: 'PASS' }, screenshots: [],
+  });
+  expect(screen.queryByRole('button', { name: 'Koşuma kaydet' })).not.toBeInTheDocument();
 });
 
 it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görüntüyü gönderir', async () => {
@@ -117,7 +141,7 @@ it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görün
   await screen.findByRole('option', { name: 'Başarısız (FAIL)' });
   await user.selectOptions(screen.getByLabelText('Koşum sonucu'), 'FAIL');
   await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
-  await user.click(await screen.findByRole('button', { name: 'Gizle veya vurgula' }));
+  await user.click(await screen.findByRole('button', { name: 'Görseli düzenle' }));
   await user.click(screen.getByRole('button', { name: 'Gizlemeyi uygula' }));
   expect(screen.getByText('1 alan gizlendi', { exact: true })).toBeVisible();
   expect(screen.queryByText(/önceki görüntü/i)).not.toBeInTheDocument();
@@ -145,7 +169,7 @@ it('panel kapanınca görsel düzenleme bildiriminin zamanlayıcısını iptal e
   const user = userEvent.setup();
   await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
   await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
-  await user.click(await screen.findByRole('button', { name: 'Gizle veya vurgula' }));
+  await user.click(await screen.findByRole('button', { name: 'Görseli düzenle' }));
   const apply = screen.getByRole('button', { name: 'Gizlemeyi uygula' });
   const scheduleTimeout = vi.spyOn(window, 'setTimeout');
   const clearTimeout = vi.spyOn(window, 'clearTimeout');
@@ -190,7 +214,7 @@ it('belirsiz yükleme sonrası düzenleyince önceki koşumu gösterir ve yeni s
   expect(await screen.findByRole('alert')).toHaveTextContent('Kaydın sonucu doğrulanamadı.');
   await user.clear(execution);
   await user.type(execution, 'QA-11');
-  await user.click(screen.getByRole('button', { name: 'Gizle veya vurgula' }));
+  await user.click(screen.getByRole('button', { name: 'Görseli düzenle' }));
   await user.click(screen.getByRole('button', { name: 'Gizlemeyi uygula' }));
   const warning = await screen.findByText(/önceki görüntü yüklenmiş olabilir/i);
   expect(warning).toHaveTextContent('QA-10 / QA-20');
@@ -354,6 +378,7 @@ it('ulaşan paketi ve eksik özeti gösterir, yeniden denemeye izin verir', asyn
   await openExecutionWithIds(user);
   await user.click(screen.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' }));
   await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Koşum yorumu' }));
   const save = screen.getByRole('button', { name: 'Koşuma kaydet' });
   await user.click(save);
   expect(await screen.findByText('Bulgu paketi kayıtlı.')).toBeVisible();
@@ -377,8 +402,7 @@ it('yalnız ZIP ile kaydeder, aynı içerikle yeniden dener ve düzenlenen bulgu
   const submit = screen.getByRole('button', { name: 'Koşuma kaydet' });
   const comment = within(group).getByRole('checkbox', { name: 'Koşum yorumu' });
   expect(within(group).getAllByRole('checkbox')).toEqual([zip, txt, comment]);
-  expect(comment).toBeChecked();
-  await user.click(comment);
+  expect(comment).not.toBeChecked();
   expect(zip).not.toBeChecked();
   expect(txt).not.toBeChecked();
   expect(group).toHaveTextContent(/\d+ hassas veri maskelendi/);
@@ -422,7 +446,9 @@ it('koşum yorumu yalnız seçilen bilgileri taşır, önizlemeyle aynıdır ve 
   const user = userEvent.setup();
   await openExecutionWithIds(user);
   const box = screen.getByRole('checkbox', { name: 'Koşum yorumu' });
-  expect(box).toBeChecked();
+  expect(box).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Koşuma kaydet' })).toBeDisabled();
+  await user.click(box);
   expect(box).toHaveAccessibleDescription('Ortam ve tarayıcı, test adımları');
   await user.click(screen.getByRole('button', { name: 'Yorumu önizle' }));
   const preview = screen.getByRole('region', { name: 'Maskelenmiş koşum yorumu' }).textContent!;
@@ -468,6 +494,7 @@ it('ZIP üretilmeden önce paket maskelidir ve iki çıktı da düzenlenen maske
   expect(createEvidenceZip).not.toHaveBeenCalled();
   await user.click(screen.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' }));
   await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Koşum yorumu' }));
   await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
   expect(await screen.findByText(/koşumunda bulgu paketi, okunur özet ve koşum yorumu kayıtlı/)).toBeVisible();
 

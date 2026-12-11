@@ -125,7 +125,7 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
     });
 
     await panel.bringToFront();
-    await form.getByRole('button', { name: 'Gizle veya vurgula' }).click();
+    await form.getByRole('button', { name: 'Görseli düzenle' }).click();
     const editor = form.getByRole('dialog', { name: 'Görseli düzenle' });
     await expect(editor.getByRole('img', { name: 'Ekran görüntüsü önizlemesi' })).toBeVisible();
     const selection = editor.getByRole('group', { name: 'Görsel alan seçimi' });
@@ -213,7 +213,7 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçt
     await settings.click();
     await panel.getByRole('button', { name: "Jira'yı bağla" }).click();
     await panel.getByLabel('Jira adresi').fill(jiraOrigin);
-    await panel.getByLabel('Kişisel Erişim Anahtarı (PAT)', { exact: true }).fill('xray-status-test');
+    await panel.getByLabel('Kişisel erişim anahtarı (PAT)', { exact: true }).fill('xray-status-test');
     await panel.getByRole('button', { name: 'Bağlantıyı test et' }).click();
     await expect(panel.getByText(/Oturumda aktif/)).toBeVisible();
     // Koşum yorumu bilgileri Ayarlar'da seçilir; seçim hemen saklanır
@@ -248,7 +248,9 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçt
     await expect(picker.getByRole('option')).toHaveText(['Mevcut sonucu koru', 'Bekliyor (TODO)', 'Geçti (PASS)', 'Blocked/QA']);
     await expect(picker).toHaveValue('');
     await picker.selectOption('Blocked/QA');
+    await expect(save).toBeEnabled();
     await txt.check();
+    await form.getByRole('checkbox', { name: 'Koşum yorumu' }).check();
     await measureExecutionLayout(panel, (width, theme) => panel.screenshot({
       path: testInfo.outputPath(`xray-statuler-${width}-${theme}.png`), animations: 'disabled', fullPage: true,
     }));
@@ -420,7 +422,7 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
     await settings.click();
     await panel.getByRole('button', { name: "Jira'yı bağla" }).click();
     await panel.getByLabel('Jira adresi').fill(jiraOrigin);
-    await panel.getByLabel('Kişisel Erişim Anahtarı (PAT)', { exact: true }).fill('xray-test-session');
+    await panel.getByLabel('Kişisel erişim anahtarı (PAT)', { exact: true }).fill('xray-test-session');
     await panel.getByRole('button', { name: 'Bağlantıyı test et' }).click();
     await expect(panel.getByText(/Oturumda aktif/)).toBeVisible();
     await settings.click();
@@ -450,8 +452,7 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
     const link = form.getByRole('checkbox', { name: 'Jira bulgusunu koşuma bağla' });
     await expect(link).not.toBeChecked();
     const comment = group.getByRole('checkbox', { name: 'Koşum yorumu' });
-    await expect(comment).toBeChecked();
-    await comment.uncheck();
+    await expect(comment).not.toBeChecked();
     await expect(save).toBeDisabled();
     await form.getByRole('button', { name: 'Özeti önizle' }).click();
     const preview = form.getByRole('region', { name: 'Maskelenmiş özet' });
@@ -1372,7 +1373,7 @@ test('gerçek eklenti: izleme listesi açıkken liste dışı hata "normal kayı
     await send('https://baska.example/v1/y');
 
     const live = panel.getByRole('region', { name: 'Canlı kayıt' });
-    await expect(live.getByText('1 servis izleniyor · 2 hata izleme dışında kaldı')).toBeVisible();
+    await expect(live.getByText('1 servis izleniyor, 2 hata izleme dışında kaldı')).toBeVisible();
     // Kaydedilen tek hata listedekidir; liste dışı hatalar "hata" sayacına girmez
     await expect(live.getByRole('list', { name: 'Kayıt sayaçları' }).locator('li').nth(1)).toContainText('1');
     // Oturum özeti: "normal kayıt" sayacı artmadı, yeni sayaç arttı

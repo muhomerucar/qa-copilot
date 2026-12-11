@@ -77,7 +77,7 @@ describe('LiveSessionPanel — aktif kayıt', () => {
   it('izleme listesi açıkken izlenen servis sayısını ve izleme dışı kalan hatayı söyler', () => {
     setup({ untrackedCount: 3 }, { trackedCount: 2 });
     const panel = screen.getByRole('region', { name: 'Canlı kayıt' });
-    expect(within(panel).getByText('2 servis izleniyor · 3 hata izleme dışında kaldı')).toBeInTheDocument();
+    expect(within(panel).getByText('2 servis izleniyor, 3 hata izleme dışında kaldı')).toBeInTheDocument();
   });
 
   it('negatif: filtre kapalı ve izleme dışı hata yokken filtre satırı hiç görünmez', () => {
@@ -88,7 +88,7 @@ describe('LiveSessionPanel — aktif kayıt', () => {
 
   it('liste ortada kapatılsa da izleme dışı kalan hata görünür kalır', () => {
     setup({ untrackedCount: 1 });
-    expect(screen.getByText('Tüm servisler izleniyor · 1 hata izleme dışında kaldı')).toBeInTheDocument();
+    expect(screen.getByText('Tüm servisler izleniyor, 1 hata izleme dışında kaldı')).toBeInTheDocument();
   });
 
   it('kaydın açık olduğunu, geçen süreyi ve sekmeyi gösterir', () => {

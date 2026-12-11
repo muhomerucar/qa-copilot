@@ -122,16 +122,16 @@ describe('SettingsView — Jira bölümü', () => {
 
   it('E-posta alanı yalnızca Cloud için görünür ve zorunlu işaretlidir', () => {
     setup({ jiraBaseUrl: 'https://jira.example.test', jiraTarget: 'cloud' });
-    expect(screen.getByLabelText(/Jira Cloud E-posta/)).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByLabelText(/Jira Cloud e-postası/)).toHaveAttribute('aria-required', 'true');
     cleanup();
     setup({ jiraBaseUrl: 'https://jira.example.test', jiraTarget: 'data-center' });
-    expect(screen.queryByLabelText(/Jira Cloud E-posta/)).toBeNull();
+    expect(screen.queryByLabelText(/Jira Cloud e-postası/)).toBeNull();
   });
 
   it('PAT yalnızca köprüye gider; tercihlere (kalıcı) asla yazılmaz ve alan temizlenir', async () => {
     const { jira, onChangePrefs, onNotify } = setup({ jiraBaseUrl: 'https://jira.example.test' });
     const secret = ['pat', 'value', '123'].join('-');
-    const input = screen.getByLabelText(/Kişisel Erişim Anahtarı/);
+    const input = screen.getByLabelText(/Kişisel erişim anahtarı/);
     expect(input).toHaveAttribute('type', 'password');
     await userEvent.type(input, secret);
     await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
@@ -380,7 +380,7 @@ describe('SettingsView — oturumluk LLM API anahtarı (Aşama 3)', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'Anahtarı kaydet' })).toBeNull();
-    const input = screen.getByLabelText(/AI API Anahtarı/);
+    const input = screen.getByLabelText(/AI API anahtarı/);
     expect(input).toHaveAttribute('type', 'password');
     await userEvent.type(input, SYNTHETIC_KEY);
     expect(storedTarget).toBe('');
@@ -393,6 +393,37 @@ describe('SettingsView — oturumluk LLM API anahtarı (Aşama 3)', () => {
     await userEvent.click(clearBtn);
     expect(clearSessionApiKey).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/Oturumda aktif/)).toBeNull();
+  });
+
+  it('bağlantı testi yapılamasa da anahtar Kaydet ile oturuma yazılır; alan boşalır ve adres hatası görünür', async () => {
+    const { bridge } = makeBridge();
+    const saveSessionApiKey = vi.fn()
+      .mockRejectedValueOnce(new Error('Önce geçerli bir sunucu adresi gir.'))
+      .mockResolvedValueOnce(undefined);
+    const testConnection = vi.fn();
+    const onNotify = vi.fn();
+    bridge.llm = {
+      hasSessionApiKey: vi.fn(async () => false), saveSessionApiKey, clearSessionApiKey: vi.fn(),
+      generateDraft: vi.fn(), summarizeSession: vi.fn(), testConnection,
+    };
+    render(
+      <SettingsView bridge={bridge} prefs={{ ...DEFAULT_UI_PREFERENCES, llmProvider: 'openai' }} onChangePrefs={vi.fn()}
+        onBack={vi.fn()} onNotify={onNotify} onDownloadConfig={vi.fn()} onImportConfig={vi.fn()} />,
+    );
+    const save = screen.getByRole('button', { name: 'API anahtarını kaydet' });
+    expect(save).toBeDisabled();
+    const input = screen.getByLabelText(/AI API anahtarı/);
+    await userEvent.type(input, `  ${SYNTHETIC_KEY} `);
+    await userEvent.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Önce geçerli bir sunucu adresi gir.');
+    expect(input).toHaveValue(`  ${SYNTHETIC_KEY} `);
+
+    await userEvent.click(save);
+    expect(saveSessionApiKey).toHaveBeenLastCalledWith({ provider: 'openai' }, SYNTHETIC_KEY);
+    expect(await screen.findByText(/Oturumda aktif/)).toBeInTheDocument();
+    expect(input).toHaveValue('');
+    expect(onNotify).toHaveBeenCalledWith('API anahtarı bu oturum için kaydedildi');
+    expect(testConnection).not.toHaveBeenCalled();
   });
 
   it('Ollama ve Mock sağlayıcılarında API anahtarı alanı gösterilmez', () => {
@@ -417,7 +448,7 @@ describe('SettingsView — oturumluk LLM API anahtarı (Aşama 3)', () => {
       />,
     );
 
-    expect(screen.queryByLabelText(/AI API Anahtarı/)).toBeNull();
+    expect(screen.queryByLabelText(/AI API anahtarı/)).toBeNull();
   });
 });
 
@@ -664,7 +695,7 @@ describe('SettingsView — bağlantı testi sonucu (Jira ve AI aynı satır)', (
     await userEvent.click(group.getByRole('button', { name: 'Bağlantıyı test et' }));
     expect(await group.findByRole('status')).toHaveTextContent('Bağlandı: Test Kullanıcı');
 
-    await userEvent.type(screen.getByLabelText(/Kişisel Erişim Anahtarı/), 'yeni-oturum-degeri');
+    await userEvent.type(screen.getByLabelText(/Kişisel erişim anahtarı/), 'yeni-oturum-degeri');
     await userEvent.click(screen.getByRole('button', { name: 'Kaydet' }));
     expect(group.queryByRole('status')).toBeNull();
   });

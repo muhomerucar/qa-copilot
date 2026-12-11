@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSampleEvidenceBundle } from '../sample-data.js';
 import { aiScopeKey, type AiScopeContext } from '../ai-scope.js';
 
-const ctx: AiScopeContext = { redactionOptions: { enableBuiltinTckn: true }, tone: 'standard' };
+const ctx: AiScopeContext = { redactionOptions: { enableBuiltinTckn: true } };
 
 describe('aiScopeKey — AI taslağının kapsam anahtarı', () => {
   const bundle = createSampleEvidenceBundle('data:image/png;base64,AAAA');
@@ -24,12 +24,15 @@ describe('aiScopeKey — AI taslağının kapsam anahtarı', () => {
     expect(aiScopeKey(blurred, ctx)).not.toBe(aiScopeKey(bundle, ctx));
   });
 
-  it('not, ana ağ hatası, maskeleme kuralı ve ton anahtara girer', () => {
+  it('not, ana ağ hatası ve maskeleme kuralı anahtara girer', () => {
     const base = aiScopeKey(bundle, ctx);
     expect(aiScopeKey({ ...bundle, userNote: 'yeni not' }, ctx)).not.toBe(base);
     expect(aiScopeKey(bundle, { ...ctx, primaryNetworkErrorId: 'err-1' })).not.toBe(base);
     expect(aiScopeKey(bundle, { ...ctx, redactionOptions: { enableBuiltinTckn: false } })).not.toBe(base);
-    expect(aiScopeKey(bundle, { ...ctx, tone: 'concise' })).not.toBe(base);
+  });
+
+  it('önceki sürümde standart tonla saklanan taslağın anahtarı değişmez', () => {
+    expect(aiScopeKey({ ...bundle, id: 'sabit', createdAt: 's', steps: [], networkErrors: [], consoleErrors: [], files: [] }, ctx)).toBe('b339e1e3d2905d55');
   });
 
   it('paket yoksa boş anahtar', () => {

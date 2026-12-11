@@ -144,10 +144,10 @@ export function AiAssistPanel({
                 <button
                   type="button"
                   className="qc-link-btn"
-                  aria-label="Gönderilecek görselde alan gizle"
+                  aria-label="Gönderilecek görseli düzenle"
                   onClick={() => onBlurTarget(firstUnblurredImageId)}
                 >
-                  Alan gizle
+                  Görseli düzenle
                 </button>
               )}
             </div>
@@ -189,9 +189,8 @@ export function AiAssistPanel({
         )
       )}
       {aiNotice && !generatingAi && (
-        <div className="qc-row-meta qc-mt-0" role="status">
-          {aiNotice}
-        </div>
+        // Aynı metni bildirim duyurur (kalıcı canlı bölge); burada ikinci kez okunmaz
+        <div className="qc-row-meta qc-mt-0">{aiNotice}</div>
       )}
       {error && !generatingAi && (
         <div className="qc-inline-alert is-danger" role="alert">{error}</div>

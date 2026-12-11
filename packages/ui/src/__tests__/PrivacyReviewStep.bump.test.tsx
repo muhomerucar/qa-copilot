@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { redactEvidenceBundle } from '@qa-copilot/redaction';
 import type { EvidenceFile } from '@qa-copilot/core';
+import userEvent from '@testing-library/user-event';
 import { PrivacyReviewStep, type PrivacyReviewStepProps } from '../components/PrivacyReviewStep.js';
 import { createSampleEvidenceBundle } from '../sample-data.js';
 
@@ -51,9 +52,53 @@ describe('Kontrol Et: gizlenen alan sayısı değişince yerine oturur', () => {
     const p = props(0);
     render(<PrivacyReviewStep {...p} />);
     const summary = screen.getByText((_, el) =>
-      el?.tagName === 'SPAN' && el.textContent === `${p.totalRedactions} hassas veri yerelde güvenli etiketlere çevrildi.`,
+      el?.tagName === 'SPAN' && Boolean(el.textContent?.startsWith(`${p.totalRedactions} hassas veri yerelde güvenli etiketlere çevrildi.`)),
     );
     expect(summary.querySelector('b')).toHaveTextContent(String(p.totalRedactions));
     expect(summary.querySelector('.qc-bump')).toBeNull();
+  });
+});
+
+describe('Kontrol Et: yinelenen bulgu ve görsel önizlemesi', () => {
+  it('100 istekte geçen aynı TCKN tek satırdır; ×100 ve geçtiği yerler görünür', async () => {
+    const bundle = createSampleEvidenceBundle('data:image/png;base64,AAAA');
+    bundle.networkErrors = [];
+    bundle.steps = [];
+    bundle.consoleErrors = Array.from({ length: 100 }, (_, i) => ({
+      id: `c${i}`, timestamp: '2026-12-10T10:00:00.000Z', level: 'error' as const, message: 'Kimlik 10000000146 bulunamadı',
+    }));
+    bundle.consoleErrors.push({ id: 'c-mail', timestamp: '2026-12-10T10:00:00.000Z', level: 'error', message: 'ali@test.internal' });
+    const { sanitized, report } = redactEvidenceBundle(bundle, {});
+    expect(report.findings.filter((f) => f.category === 'TCKN')).toHaveLength(100);
+    const { container } = render(<PrivacyReviewStep {...props(0)} report={report} maskedBundle={sanitized} totalRedactions={report.totalRedactions} />);
+    const rows = [...container.querySelectorAll<HTMLElement>('.qc-list-row')].filter((row) => row.textContent?.includes('[REDACTED:TCKN_1]'));
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!).getByLabelText('100 kez')).toHaveTextContent('×100');
+    expect(screen.getByRole('button', { name: 'TCKN (1)' })).toBeVisible();
+    expect(screen.getByText(/Aynı veri tek satırda gösterilir\./)).toBeVisible();
+    await userEvent.click(within(rows[0]!).getByText('99 yerde daha'));
+    expect(within(rows[0]!).getAllByRole('listitem')).toHaveLength(99);
+  });
+
+  it('negatif: iki farklı e-posta ayrı satırda kalır', () => {
+    const bundle = createSampleEvidenceBundle('data:image/png;base64,AAAA');
+    bundle.networkErrors = [];
+    bundle.steps = [];
+    bundle.consoleErrors = ['ali@test.internal', 'veli@test.internal'].map((message, i) => ({
+      id: `c${i}`, timestamp: '2026-12-10T10:00:00.000Z', level: 'error' as const, message,
+    }));
+    const { sanitized, report } = redactEvidenceBundle(bundle, {});
+    render(<PrivacyReviewStep {...props(0)} report={report} maskedBundle={sanitized} totalRedactions={report.totalRedactions} />);
+    expect(screen.getByText('[REDACTED:EMAIL_1]', { selector: '.qc-pill' })).toBeVisible();
+    expect(screen.getByText('[REDACTED:EMAIL_2]', { selector: '.qc-pill' })).toBeVisible();
+  });
+
+  it('tek ve çok görselde küçük önizleme vardır', () => {
+    const p = props(0);
+    const { container, rerender } = render(<PrivacyReviewStep {...p} />);
+    expect(container.querySelectorAll('img.qc-thumb')).toHaveLength(1);
+    const shot = p.screenshotFiles[0]!;
+    rerender(<PrivacyReviewStep {...p} screenshotFiles={[shot, { ...shot, id: 'ikinci' }]} />);
+    expect(container.querySelectorAll('img.qc-thumb')).toHaveLength(2);
   });
 });

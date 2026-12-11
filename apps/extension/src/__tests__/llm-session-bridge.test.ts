@@ -225,6 +225,7 @@ describe('Eklenti LLM oturum köprüsü (extension-bridge + message-guard + llm-
       { type: 'LLM_SET_KEY', apiKey: dummyKey('smuggled') },
       { type: 'LLM_CLEAR_KEY' },
       { type: 'LLM_TEST_API_KEY', payload: { provider: 'openai' }, apiKey: dummyKey('smuggled') },
+      { type: 'LLM_SAVE_KEY', target: { provider: 'openai' }, apiKey: dummyKey('smuggled') },
       { type: 'LLM_TEST_CONNECTION', payload: { provider: 'openai' } },
     ];
 

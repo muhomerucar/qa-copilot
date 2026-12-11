@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { MAX_BUNDLE_SCREENSHOTS, effectiveTrackedEndpoints, resolveCaptureSettings, type EvidenceBundle, type TeamConfig } from '@qa-copilot/core';
 import { stripImageMetadataFromDataUrl } from '@qa-copilot/jira-kit';
 import type { EvidenceSelection, FlowStep } from '../flow-types.js';
@@ -6,8 +6,9 @@ import { panelBrowserEnvironment } from '../platform.js';
 import { MAX_TEXT_INGEST_BYTES, ingestEvidenceText, mergeIngestResult, newEvidenceId, type IngestResult } from '../ingest.js';
 
 /**
- * Boş paket. Ortam varsayılan olarak paneli açan tarayıcıdır; içe aktarılan kayıt (HAR) kendi kaynağını
- * taşıyorsa o kullanılır: HAR başka bir makinede, başka bir tarayıcıda kaydedilmiş olabilir.
+ * Boş paket. İçe aktarılan kayıt (HAR) kendi kaynağını taşıyorsa ortam odur: başka bir makinede, başka bir
+ * tarayıcıda kaydedilmiş olabilir. Paneli açan tarayıcı yalnız API kanıtında (cURL, metin) yazılır; görselin ve
+ * mobil logun hangi cihazdan geldiği bilinemez, bilinmeyen ortam uydurulmaz.
  */
 function createEmptyBundle(
   channel: 'web' | 'mobile' | 'api' = 'api',
@@ -19,7 +20,7 @@ function createEmptyBundle(
     channel,
     environment: {
       platform: channel,
-      ...(sourceEnvironment ?? panelBrowserEnvironment()),
+      ...(sourceEnvironment ?? (channel === 'api' ? panelBrowserEnvironment() : {})),
     },
     steps: [],
     networkErrors: [],
@@ -27,6 +28,13 @@ function createEmptyBundle(
     files: [],
     noiseFilteredCount: 0,
   };
+}
+
+/** Yalnız görselden kurulan paketin kaynağı bilinmez; ardından gelen HAR/log kaynağı belirler. */
+function hasOnlyImages(bundle: EvidenceBundle): boolean {
+  return bundle.steps.length + bundle.networkErrors.length + bundle.consoleErrors.length + (bundle.networkRequests?.length ?? 0) === 0
+    && bundle.files.every((file) => file.kind === 'screenshot')
+    && Object.keys(bundle.environment).every((key) => key === 'platform');
 }
 
 export interface UseEvidenceIngestArgs {
@@ -39,6 +47,10 @@ export interface UseEvidenceIngestArgs {
   teamConfig: TeamConfig | null;
   /** Ayarlar/Jira/blur/kılavuz açıkken global yapıştırma yok sayılır (kullanıcı başka bir işte). */
   pasteBlocked: boolean;
+  /** Açık Yakala adımında pencerenin herhangi bir yerine bırakılan dosya pakete eklenir. */
+  dropAnywhere?: boolean;
+  /** Yapıştırılan kanıt şu an eklenemiyorsa nedeni: paket değişmez, bu metin bildirilir. */
+  pasteBlockedReason?: string | null | undefined;
 }
 
 /**
@@ -71,7 +83,12 @@ export function useEvidenceIngest({
   notify,
   teamConfig,
   pasteBlocked,
+  dropAnywhere = false,
+  pasteBlockedReason = null,
 }: UseEvidenceIngestArgs) {
+  const [draggingFile, setDraggingFile] = useState(false);
+  const acceptsDrop = dropAnywhere && !pasteBlocked;
+
   function handleIngestFiles(fileList: FileList | readonly File[] | null) {
     if (!fileList || fileList.length === 0) return;
     setInlineAlert(null);
@@ -91,7 +108,7 @@ export function useEvidenceIngest({
           const dataUrl = stripImageMetadataFromDataUrl(String(reader.result));
           let added = false;
           setBundle((prev) => {
-            const base = prev ?? createEmptyBundle('mobile');
+            const base = prev ?? createEmptyBundle('web');
             const existingShots = base.files.filter((f) => f.kind === 'screenshot').length;
             if (existingShots >= MAX_BUNDLE_SCREENSHOTS) return base;
             added = true;
@@ -169,7 +186,13 @@ export function useEvidenceIngest({
     setBundle((prev) => {
       // İkinci HAR/log aynı `har-1`/`log-1` kimliğini üretir; birleştirme çakışanı yeniden adlar
       // Var olan paketin (canlı kayıt) yakalanan ortamı korunur; HAR yalnızca kanıt ekler
-      return mergeIngestResult(prev ?? createEmptyBundle(defaultChannel, result.environment), result);
+      const fresh = createEmptyBundle(defaultChannel, result.environment);
+      const base = !prev
+        ? fresh
+        : hasOnlyImages(prev) && result.files.some((file) => file.kind !== 'text')
+          ? { ...prev, channel: fresh.channel, environment: fresh.environment }
+          : prev;
+      return mergeIngestResult(base, result);
     });
     // Tek mesaj, tek yer: uyarı gerekiyorsa satır içinde kalır, gerekmiyorsa kısa bildirim yeter
     if (result.level === 'warn') {
@@ -195,19 +218,51 @@ export function useEvidenceIngest({
         }
       }
       const files = extractClipboardFiles(e.clipboardData);
+      const pastedText = e.clipboardData?.getData('text/plain') ?? '';
+      const hasText = pastedText.trim().length > 8;
+      if (pasteBlockedReason && (files.length > 0 || hasText)) {
+        notify(pasteBlockedReason);
+        return;
+      }
       if (files.length > 0) {
         handleIngestFiles(files);
         return;
       }
-      const pastedText = e.clipboardData?.getData('text/plain');
-      if (pastedText && pastedText.trim().length > 8) {
+      if (hasText) {
         ingestTextContent(pastedText, 'pano-kaniti.txt', pastedText.length);
       }
     }
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pasteBlocked, teamConfig]);
+  }, [pasteBlocked, pasteBlockedReason, teamConfig]);
 
-  return { handleIngestFiles, ingestTextContent };
+  // Yakala adımında dosya sayfanın her yerine bırakılabilir. Diğer ekranlarda bırakma alanının dışına düşen
+  // dosya tarayıcıda açılıp paneli (ve süren işi) kapatmasın.
+  useEffect(() => {
+    function onDrag(e: DragEvent) {
+      // Bırakma alanı olayı kendisi karşıladıysa dokunulmaz
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = acceptsDrop ? 'copy' : 'none';
+      setDraggingFile(acceptsDrop && e.type === 'dragover');
+      if (acceptsDrop && e.type === 'drop') handleIngestFiles(e.dataTransfer.files);
+    }
+    function onLeave(e: DragEvent) {
+      // relatedTarget yalnız pencereden çıkınca boştur; iç öğeler arası geçişte vurgu titremez
+      if (!e.relatedTarget) setDraggingFile(false);
+    }
+    window.addEventListener('dragover', onDrag);
+    window.addEventListener('drop', onDrag);
+    window.addEventListener('dragleave', onLeave);
+    return () => {
+      window.removeEventListener('dragover', onDrag);
+      window.removeEventListener('drop', onDrag);
+      window.removeEventListener('dragleave', onLeave);
+      setDraggingFile(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [acceptsDrop, teamConfig]);
+
+  return { handleIngestFiles, ingestTextContent, draggingFile };
 }

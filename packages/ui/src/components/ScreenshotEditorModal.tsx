@@ -1,7 +1,7 @@
-import type { EvidenceFile } from '@qa-copilot/core';
+import { withoutHighlightLayer, type EvidenceFile } from '@qa-copilot/core';
 import { BlurModal } from './BlurModal.js';
 
-interface ScreenshotEditorModalProps {
+export interface ScreenshotEditorModalProps {
   file: EvidenceFile & { dataUrl: string };
   onSave: (file: EvidenceFile) => void;
   onClose: () => void;
@@ -12,17 +12,19 @@ interface ScreenshotEditorModalProps {
 export function ScreenshotEditorModal({ file, onSave, onClose, notify }: ScreenshotEditorModalProps) {
   return (
     <BlurModal
-      imageDataUrl={file.dataUrl}
+      imageDataUrl={file.highlightLayer?.baseDataUrl ?? file.dataUrl}
+      highlights={file.highlightLayer?.areas}
       onClose={onClose}
       onSave={(dataUrl, count, summary) => {
         const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
         const highlighted = summary?.highlightedAreasCount ?? 0;
         onSave({
-          ...file,
+          ...withoutHighlightLayer(file),
           dataUrl,
           mimeType: 'image/png',
           sizeBytes: Math.floor(base64.replace(/=+$/, '').length * 3 / 4),
           blurredAreasCount: (file.blurredAreasCount ?? 0) + count,
+          ...(summary?.highlightLayer ? { highlightLayer: summary.highlightLayer } : {}),
         });
         onClose();
         if (count > 0 && highlighted > 0) {

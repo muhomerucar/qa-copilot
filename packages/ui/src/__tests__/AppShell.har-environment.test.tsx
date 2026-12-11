@@ -42,7 +42,7 @@ async function reportText(): Promise<string> {
   await userEvent.click(within(nav).getByRole('button', { name: /Bulgu Kaydı/ }));
   // Ortam, katlanan "Ortam ve maskeleme" bölümünde her biri ayrı satırdır (ilk satır maskeleme sayısı)
   const lines = [...document.querySelectorAll('ul[aria-label="Ortam"] li')].slice(1).map((li) => li.textContent ?? '');
-  return lines.join(' · ');
+  return lines.join(', ');
 }
 
 describe('HAR içe aktarma: ortam HAR\'ın kaynağından gelir', () => {
@@ -74,5 +74,36 @@ describe('HAR içe aktarma: ortam HAR\'ın kaynağından gelir', () => {
     const text = await reportText();
     expect(text).toContain('Chrome 131, macOS 15');
     expect(text).not.toContain('Firefox 133');
+  });
+
+  const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
+  const add = (container: HTMLElement, file: File) =>
+    fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files: [file] } });
+
+  it('yalnız görselden kurulan pakete mobil kanal ve panelin tarayıcısı yazılmaz; eksik ortam söylenir', async () => {
+    const { container } = render(<AppShell bridge={bridge()} />);
+    add(container, new File([PNG], 'ekran.png', { type: 'image/png' }));
+    expect(await screen.findByText('Ortam bilgisi yok')).toBeVisible();
+    expect(await reportText()).not.toMatch(/HappyDOM|Linux|macOS|mobile/i);
+    expect((screen.getByLabelText('Bulgu başlığı') as HTMLInputElement).value).not.toContain('[MOBILE]');
+    expect(document.querySelector<HTMLTextAreaElement>('#draft-checks')!.value).toContain(
+      'Ortam bilgisi yok; cihaz, tarayıcı ve sürümü ekle.',
+    );
+  });
+
+  it('önce görsel sonra HAR eklenince ortam yine HAR\'dan gelir', async () => {
+    const { container } = render(<AppShell bridge={bridge()} />);
+    add(container, new File([PNG], 'ekran.png', { type: 'image/png' }));
+    await screen.findByText('Ortam bilgisi yok');
+    add(container, new File([HAR], 'kayit.har', { type: 'application/json' }));
+    await screen.findByText(/HAR ayrıştırıldı/);
+    expect(await reportText()).toContain('Firefox 133, Windows 10/11');
+  });
+
+  it('mobil loga panelin tarayıcısı yazılmaz', async () => {
+    const { container } = render(<AppShell bridge={bridge()} />);
+    add(container, new File(['12-03 14:00:00.000  1  1 E Net: timeout'], 'cihaz.logcat', { type: 'text/plain' }));
+    expect(await screen.findByText('Ortam bilgisi yok')).toBeVisible();
+    expect((await reportText())).not.toMatch(/HappyDOM|Linux|macOS/);
   });
 });

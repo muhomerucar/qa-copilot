@@ -1,0 +1,94 @@
+import { useState } from 'react';
+import type { NetworkRequest } from '@qa-copilot/core';
+import { formatEvidenceTime } from '../timeline.js';
+import { MissingNetworkDetails, type NetworkDetailOriginsControl } from './MissingNetworkDetails.js';
+import { NetworkRequestDetails } from './NetworkRequestDetails.js';
+
+/** Yazılan her sözcük yöntemde, adreste ya da durum kodunda geçmelidir. */
+export function matchesRequest(entry: { method: string; url: string; status: number }, query: string): boolean {
+  const text = `${entry.method} ${entry.status} ${entry.url}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+}
+
+export function RequestFilter({ value, onChange, shown, total }: {
+  value: string; onChange: (value: string) => void; shown: number; total: number;
+}) {
+  return (
+    <div>
+      <input type="search" className="qc-input" aria-label="İsteklerde ara" placeholder="Adres, yöntem veya durum kodu"
+        value={value} onChange={(event) => onChange(event.target.value)} />
+      <div className="qc-row-meta" role="status">
+        {value.trim() && (shown ? `${total} istekten ${shown} tanesi listeleniyor` : 'Eşleşen istek yok.')}
+      </div>
+    </div>
+  );
+}
+
+export interface NetworkRequestListProps {
+  /** Maskelenmiş istekler. */
+  requests: NetworkRequest[];
+  selectedIds: ReadonlySet<string>;
+  onToggle: (ids: string[], checked: boolean) => void;
+  detailOrigins?: NetworkDetailOriginsControl | undefined;
+}
+
+/** Yakala adımında pakete girecek isteklerin seçimi. Toplu seçim yalnızca listelenen istekleri değiştirir. */
+export function NetworkRequestList({ requests, selectedIds, onToggle, detailOrigins }: NetworkRequestListProps) {
+  const [query, setQuery] = useState('');
+  const visible = requests.filter((request) => matchesRequest(request, query));
+  const ids = visible.map(({ id }) => id);
+  const selectedCount = ids.filter((id) => selectedIds.has(id)).length;
+  const filtered = query.trim() !== '';
+  return (
+    <>
+      {requests.length > 1 && (
+        <div className="qc-request-tools">
+          <RequestFilter value={query} onChange={setQuery} shown={visible.length} total={requests.length} />
+          <div className="qc-wrap-row">
+            <button type="button" className="qc-btn qc-btn-sm" disabled={selectedCount === ids.length} onClick={() => onToggle(ids, true)}>
+              {filtered ? 'Listelenenleri seç' : 'Tümünü seç'}
+            </button>
+            <button type="button" className="qc-btn qc-btn-sm" disabled={selectedCount === 0} onClick={() => onToggle(ids, false)}>
+              {filtered ? 'Listelenenleri bırak' : 'Seçimi kaldır'}
+            </button>
+          </div>
+        </div>
+      )}
+      <ul className="qc-request-list" aria-label="Ağ istekleri">
+        {visible.map((request) => (
+          <li key={request.id}>
+            <label className="qc-request-option">
+              <input
+                type="checkbox"
+                className="qc-checkbox"
+                checked={selectedIds.has(request.id)}
+                onChange={(event) => onToggle([request.id], event.target.checked)}
+              />
+              <span className="qc-minw-0">
+                <code className="qc-mono">{request.method} {request.url}</code>
+                <span className="qc-row-meta">
+                  {request.status}, {formatEvidenceTime(request.timestamp)}
+                  {request.durationMs !== undefined ? `, ${request.durationMs} ms` : ''}
+                </span>
+              </span>
+            </label>
+            {request.bodyCapture ? (
+              <details>
+                <summary>İstek ayrıntıları</summary>
+                <NetworkRequestDetails entry={request} />
+              </details>
+            ) : (
+              <MissingNetworkDetails url={request.url} live={false} control={detailOrigins} />
+            )}
+            {request.responsePreview && (
+              <details>
+                <summary>Maskelenmiş yanıt kesiti</summary>
+                <pre className="qc-code">{request.responsePreview}</pre>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

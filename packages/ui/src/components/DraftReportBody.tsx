@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { AlertCircle, CheckCircle2, Copy } from 'lucide-react';
 import { FINDING_REVIEW_MISSING_INFO_MAX } from '@qa-copilot/core';
-import { LAYER_PLAIN_TR, type BugDraft, type SuspectedLayer } from '@qa-copilot/jira-kit';
+import { environmentParts, LAYER_PLAIN_TR, type BugDraft, type SuspectedLayer } from '@qa-copilot/jira-kit';
 import type { FieldSource } from '../field-state.js';
 import type { DraftFieldKey } from '../draft-changes.js';
 import type { ReportSectionId } from '../host-bridge.js';
@@ -9,11 +9,14 @@ import { DisclosureSection } from './DisclosureSection.js';
 import { FieldMeta, prefilledClass } from './FieldMeta.js';
 
 /** Kompakt metin alanı satır sayısı: içerik kadar (en fazla 4), uzun değerlendirme tek satıra gizlenmez. */
-function compactRows(value: string): number {
-  const byLines = value.split('\n').length;
-  const byLength = Math.ceil(value.length / 48);
-  return Math.min(4, Math.max(1, byLines, byLength));
+function rowsFor(value: string, min: number, max: number, perLine: number): number {
+  const rows = value.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / perLine)), 0);
+  return Math.min(max, Math.max(min, rows));
 }
+
+const compactRows = (value: string) => rowsFor(value, 1, 4, 48);
+/** Beklenen ve gerçekleşen: `field-sizing` olmayan tarayıcıda dar panelde de metin kırpılmasın. */
+const resultRows = (value: string) => rowsFor(value, 3, 14, 30);
 
 export interface DraftReportBodyProps {
   draft: BugDraft;
@@ -78,7 +81,7 @@ export function DraftReportBody({
   const mark = (key: DraftFieldKey, base?: string) =>
     [base, changed(key) ? 'is-ai-changed' : undefined].filter(Boolean).join(' ') || undefined;
   const section = (id: ReportSectionId) => ({ id, open: openSections.has(id), onToggle: () => onToggleSection(id) });
-  const envParts = draft.environmentSummary.split(' · ').filter(Boolean);
+  const envParts = environmentParts(draft.environmentSummary);
   const maskedTotal = draft.redactionsApplied;
   const maskedLabel = `${maskedTotal} veri maskelendi`;
   const checkCount = missingInfoInput.split('\n').filter((line) => line.trim()).length;
@@ -128,6 +131,7 @@ export function DraftReportBody({
             <textarea
               id="draft-expected"
               className={['qc-textarea', prefilledClass(expectedMeta.source)].filter(Boolean).join(' ')}
+              rows={resultRows(expectedInput)}
               value={expectedInput}
               maxLength={2000}
               aria-describedby="draft-expected-meta"
@@ -157,6 +161,7 @@ export function DraftReportBody({
             <textarea
               id="draft-actual"
               className={['qc-textarea', prefilledClass(actualMeta.source)].filter(Boolean).join(' ')}
+              rows={resultRows(actualInput)}
               value={actualInput}
               maxLength={2000}
               aria-describedby="draft-actual-meta"

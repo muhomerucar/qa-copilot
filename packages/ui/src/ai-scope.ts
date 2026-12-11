@@ -6,7 +6,6 @@ import { fingerprint } from './review-scope.js';
 export interface AiScopeContext {
   primaryNetworkErrorId?: string | undefined;
   redactionOptions: RedactionOptions;
-  tone: string;
   /**
    * Maskelemeden önceki dosya nesneleri. Görsel içeriği (data URL) maskelemede değişmez ve büyük olabilir:
    * parmak izi bu nesnelere bağlı önbellekten okunur, dosya değişmedikçe yeniden hesaplanmaz.
@@ -41,7 +40,8 @@ function dataKey(dataUrl: string, source: EvidenceFile | undefined): string {
 
 /**
  * AI taslağının hangi girdi için üretildiğini içerikten tanımlar: maskelenmiş seçili kanıt (adım, ağ/konsol,
- * dosyalar, görselin gizlenmiş hâli, not, ortam), ana ağ hatası, maskeleme kuralları ve yazım tonu.
+ * dosyalar, görselin gizlenmiş hâli, not, ortam), ana ağ hatası ve maskeleme kuralları. Yazım tonu girmez: kanıt
+ * aynıyken ton değiştirmek alınmış taslağı düşürmez.
  *
  * Nesne kimliğine değil içeriğe bakar: Yakala adımında bir kanıtı çıkarıp geri koymak aynı anahtarı verir, böylece
  * aynı kanıt için alınmış AI taslağı yeniden istek gerekmeden geri gelir. Maskelenmiş paketle hesaplandığı için
@@ -57,6 +57,7 @@ export function aiScopeKey(masked: EvidenceBundle | null, ctx: AiScopeContext): 
     dataUrl === undefined ? null : dataKey(dataUrl, sources.get(meta.id)),
   ]);
   return fingerprint(
-    stableStringify([rest, fileKeys, ctx.primaryNetworkErrorId ?? null, ctx.redactionOptions, ctx.tone]),
+    // Son öğe eskiden yazım tonuydu: sabit kalır, önceki sürümde saklanan taslakların anahtarı bozulmaz
+    stableStringify([rest, fileKeys, ctx.primaryNetworkErrorId ?? null, ctx.redactionOptions, 'standard']),
   );
 }

@@ -300,6 +300,26 @@ export function SettingsView({
     }
   }
 
+  async function handleSaveLlmKey() {
+    const apiKey = llmKeyInput.trim();
+    if (!bridge.llm?.saveSessionApiKey || !apiKey) return;
+    const run = ++llmKeyLookupRun.current;
+    setSettingsError(null);
+    resetLlmTest();
+    try {
+      await bridge.llm.saveSessionApiKey({
+        provider: prefs.llmProvider,
+        ...(prefs.llmEndpoint.trim() ? { endpoint: prefs.llmEndpoint.trim() } : {}),
+      }, apiKey);
+      if (llmKeyLookupRun.current !== run) return;
+      setHasLlmKey(true);
+      setLlmKeyInput((current) => current.trim() === apiKey ? '' : current);
+      onNotify('API anahtarı bu oturum için kaydedildi');
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'API anahtarı kaydedilemedi.');
+    }
+  }
+
   async function handleClearLlmKey() {
     if (!bridge.llm) return;
     llmKeyLookupRun.current += 1;
@@ -623,25 +643,38 @@ export function SettingsView({
         {bridge.llm && aiRequiresKey && (
           <div>
             <label className="qc-label" htmlFor="pref-llm-api-key">
-              AI API Anahtarı {hasLlmKey ? '— Oturumda aktif' : ''}
+              AI API anahtarı {hasLlmKey ? '— Oturumda aktif' : ''}
             </label>
-            <input
-              id="pref-llm-api-key"
-              autoFocus={connectionField === 'pref-llm-api-key'}
-              disabled={connectingAi && llmTest.kind === 'testing'}
-              type="password"
-              autoComplete="off"
-              className="qc-input qc-mono"
-              placeholder={
-                hasLlmKey
-                  ? '•••••••• (değiştirmek için yeni anahtar gir)'
-                  : 'Sağlayıcı API anahtarını yapıştır'
-              }
-              value={llmKeyInput}
-              onChange={(e) => setLlmKeyInput(e.target.value)}
-            />
+            <div className="qc-add-row">
+              <input
+                id="pref-llm-api-key"
+                autoFocus={connectionField === 'pref-llm-api-key'}
+                disabled={connectingAi && llmTest.kind === 'testing'}
+                type="password"
+                autoComplete="off"
+                className="qc-input qc-mono"
+                placeholder={
+                  hasLlmKey
+                    ? '•••••••• (değiştirmek için yeni anahtar gir)'
+                    : 'Sağlayıcı API anahtarını yapıştır'
+                }
+                value={llmKeyInput}
+                onChange={(e) => setLlmKeyInput(e.target.value)}
+              />
+              {bridge.llm.saveSessionApiKey && (
+                <button
+                  type="button"
+                  className="qc-btn qc-btn-sm"
+                  aria-label="API anahtarını kaydet"
+                  disabled={!llmKeyInput.trim() || (connectingAi && llmTest.kind === 'testing')}
+                  onClick={() => void handleSaveLlmKey()}
+                >
+                  Kaydet
+                </button>
+              )}
+            </div>
             <div className="qc-row-meta" style={{ marginTop: 4 }}>
-              Doğrulanan anahtar yalnızca bu oturum belleğinde tutulur; ekip ayar dosyasına asla yazılmaz.
+              Yalnızca bu oturum belleğinde tutulur; ekip ayar dosyasına asla yazılmaz.
             </div>
             {!connectingAi && hasLlmKey && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
@@ -779,7 +812,7 @@ export function SettingsView({
             <div className="qc-two-col">
               <div>
                 <label className="qc-label" htmlFor="pref-jira-email">
-                  Jira Cloud E-posta
+                  Jira Cloud e-postası
                   <span className="qc-req-mark" aria-hidden="true">
                     {' '}
                     *
@@ -802,9 +835,9 @@ export function SettingsView({
           {bridge.jira && (
             <div>
               <label className="qc-label" htmlFor="pref-jira-pat">
-                Kişisel Erişim Anahtarı (PAT) {!connectingJira && hasPat ? '— Oturumda aktif' : ''}
+                Kişisel erişim anahtarı (PAT) {!connectingJira && hasPat ? '— Oturumda aktif' : ''}
               </label>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="qc-add-row">
                 <input
                   id="pref-jira-pat"
                   autoFocus={connectionField === 'pref-jira-pat'}

@@ -17,6 +17,39 @@ import {
 const dummyKey = (tag: string): string => ['dummy', 'cred', tag].join('-');
 const okResult = (message = 'ok', latencyMs = 1): ConnectionTestResult => ({ ok: true, message, latencyMs });
 
+describe('anahtarı ağa çıkmadan kaydetme', () => {
+  function memory() {
+    let stored: LlmSessionCredential | null = null;
+    return createLlmSessionCredentials(async () => stored, async (next) => { stored = next; });
+  }
+
+  it('sağlayıcıya ulaşılamasa da anahtar saklanır; yalnız aynı sağlayıcı ve adreste kullanılır', async () => {
+    const credentials = memory();
+    await credentials.save({ provider: 'openai' }, `  ${dummyKey('offline')} `);
+    await expect(credentials.resolveKeyFor({ provider: 'openai' })).resolves.toBe(dummyKey('offline'));
+    await expect(credentials.has({ provider: 'openai', endpoint: 'https://other.example.test/v1' })).resolves.toBe(false);
+    await expect(credentials.resolveKeyFor({ provider: 'anthropic' })).rejects.toBeInstanceOf(LlmKeyRequiredError);
+  });
+
+  it('boş anahtar ve eksik sunucu adresi kaydı değiştirmez', async () => {
+    const credentials = memory();
+    await credentials.save({ provider: 'openai' }, dummyKey('kept'));
+    await expect(credentials.save({ provider: 'openai' }, '   ')).rejects.toThrow('API anahtarı geçersiz');
+    await expect(credentials.save({ provider: 'azure-openai' }, dummyKey('azure'))).rejects.toThrow('sunucu adresi');
+    await expect(credentials.resolveKeyFor({ provider: 'openai' })).resolves.toBe(dummyKey('kept'));
+  });
+
+  it('süren testin anahtarı, sonra kaydedilen anahtarın üzerine yazmaz', async () => {
+    const credentials = memory();
+    let finish = (_result: ConnectionTestResult) => {};
+    const testing = credentials.test({ provider: 'openai' }, () => new Promise((resolve) => { finish = resolve; }), dummyKey('old'));
+    await credentials.save({ provider: 'openai' }, dummyKey('new'));
+    finish(okResult());
+    await expect(testing).resolves.toMatchObject({ ok: false });
+    await expect(credentials.resolveKeyFor({ provider: 'openai' })).resolves.toBe(dummyKey('new'));
+  });
+});
+
 describe('LlmConnectionTargetSchema ve LlmSessionCredentialSchema', () => {
   it('geçerli hedef ve tam etkin adrese bağlı oturum kaydını kabul eder', () => {
     expect(LlmConnectionTargetSchema.parse({ provider: 'openai' })).toEqual({ provider: 'openai' });

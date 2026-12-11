@@ -145,7 +145,8 @@ describe('JiraExportView — bağlantısız (PAT yok) akış', () => {
     const { onNotify } = setup({ copy: false });
     await userEvent.click(within(footer()).getByRole('button', { name: /Jira Wiki kopyala/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Panoya kopyalanamadı');
-    expect(onNotify).toHaveBeenCalledWith(expect.stringContaining('Panoya kopyalanamadı'));
+    // Uyarı zaten okunur; aynı metin bildirimle ikinci kez duyurulmaz
+    expect(onNotify).not.toHaveBeenCalled();
   });
 });
 
@@ -351,7 +352,7 @@ describe('JiraExportView — proje ve kayıt tipi Jira’dan gelir', () => {
     // Tam proje adı yapıştırıldığında da öneriye tıklamadan eşleşir
     await userEvent.clear(input);
     await userEvent.type(input, 'DPI - Inventory Demo');
-    expect(await screen.findByText('DEMO2371 · DPI - Inventory Demo', { selector: 'p' })).toBeInTheDocument();
+    expect(await screen.findByText('DEMO2371 (DPI - Inventory Demo)', { selector: 'p' })).toBeInTheDocument();
   });
 
   it('proje listesi alınamazsa nedeni gösterilir ve anahtar elle yazılabilir', async () => {
@@ -529,6 +530,20 @@ describe('JiraExportView — kayıt başlığı Jira ekranında düzenlenir', ()
     await userEvent.clear(input);
     await userEvent.type(input, 'x'.repeat(240));
     expect(document.getElementById(input.getAttribute('aria-describedby')!)).toHaveTextContent('240/255');
+  });
+
+  it('başlık 255 karakterde durur; boşaltılıp çıkılınca otomatik metne döner', async () => {
+    const { bridge } = makeBridge({ hasPat: true });
+    render(<TitleHarness bridge={bridge} projects={[SIMPLE_PROJECT]} />);
+    const input = (await screen.findByLabelText('Kayıt başlığı')) as HTMLInputElement;
+    const auto = input.value;
+    await userEvent.clear(input);
+    await userEvent.type(input, 'x'.repeat(260));
+    expect(input.value).toHaveLength(255);
+    await userEvent.clear(input);
+    await userEvent.type(input, '  ');
+    await userEvent.tab();
+    expect(input).toHaveValue(auto);
   });
 
   it('düzenlenen başlık Jira kaydının özetine (summary) gider; "Otomatik metne dön" geri alır', async () => {

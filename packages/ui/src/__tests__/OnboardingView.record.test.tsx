@@ -68,6 +68,17 @@ describe('Kaydı başlat düğmesi (eklenti ilk açılış)', () => {
   });
 });
 
+describe('Kayıt sürerken başka kanıt açılmaz', () => {
+  it('örnek vaka ve dosya alanı gizlenir; kayıt durunca geri gelir', () => {
+    const { rerender } = render(<OnboardingView {...props({ liveSession: live })} />);
+    expect(screen.queryByRole('button', { name: 'Örnek vakayla dene' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dosya seç' })).toBeNull();
+    rerender(<OnboardingView {...props()} />);
+    expect(screen.getByRole('button', { name: 'Örnek vakayla dene' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dosya seç' })).toBeInTheDocument();
+  });
+});
+
 describe('Ağ ayrıntılarını kaydet (son seçim hatırlanır)', () => {
   const inspector = <div>canlı ağ</div>;
 
