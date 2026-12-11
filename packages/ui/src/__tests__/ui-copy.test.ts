@@ -46,7 +46,7 @@ export function visibleTexts(src: string): string[] {
  * Tamamı büyük harfli kısaltmalar (HAR, TCKN, POST) zaten yakalanmaz. Kopyalanan rapor başlıkları (`#`) çıktıdır.
  */
 const PROPER = new Set([
-  'AI', 'Jira', 'Markdown', 'Logcat', 'GitHub', 'ChatGPT', 'Claude', 'Copilot', 'Cloud', 'Data', 'Center', 'Wiki',
+  'AI', 'Jira', 'Xray', 'Markdown', 'Logcat', 'GitHub', 'ChatGPT', 'Claude', 'Copilot', 'Cloud', 'Data', 'Center', 'Wiki',
   'Markup', 'GraphQL', 'Co-Pilot', 'Chrome', 'Firefox', 'Enter', 'Tab', 'Shift', 'Escape', 'Ayarlar', 'Ayarlar’dan', "Ayarlar'dan",
   'Jira’dan', 'Jira’ya', 'Jira’yı', "Jira'ya", "Jira'dan", "Jira'da", 'Ollama', 'BYO-Chat', 'Studio',
 ]);

@@ -34,7 +34,7 @@ import {
   ResilientLlmClient,
   endpointCarriesCredential,
 } from '@qa-copilot/llm-adapters';
-import { isJiraExportEnabled, type HostBridge, type LlmConnectionTarget, type ReportSectionId, type UiPreferences } from './host-bridge.js';
+import { isJiraExportEnabled, supportsExecutionEvidence, type HostBridge, type LlmConnectionTarget, type ReportSectionId, type UiPreferences } from './host-bridge.js';
 import { llmPrefsFromTeamConfig } from './llm-prefs.js';
 import { isMacPlatform } from './platform.js';
 import { createSampleEvidenceBundle, generateSampleScreenshotDataUrl } from './sample-data.js';
@@ -131,9 +131,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
   const [executionVisited, setExecutionVisited] = useState(false);
   // Koşum kanıtı yalnızca Xray Data Center içindir: Jira DC adresi girilmeden sekmeler hiç görünmez (tek odak).
   const executionEvidenceAvailable =
-    bridge.mode === 'extension' &&
-    !!bridge.captureExecutionScreenshot &&
-    !!bridge.jira?.saveExecutionEvidence &&
+    supportsExecutionEvidence(bridge) &&
     prefs.jiraTarget === 'data-center' &&
     isJiraExportEnabled(prefs);
   const showWorkTabs = executionEvidenceAvailable && !showSettings;

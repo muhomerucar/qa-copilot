@@ -19,8 +19,9 @@ function makeBridge(hasPat = false) {
   return { bridge, jira };
 }
 
-function setup(over: Partial<UiPreferences> = {}, hasPat = false, llm?: HostBridge['llm']) {
-  const { bridge, jira } = makeBridge(hasPat);
+function setup(over: Partial<UiPreferences> = {}, hasPat = false, llm?: HostBridge['llm'], customBridge?: HostBridge) {
+  const { bridge: defaultBridge, jira } = makeBridge(hasPat);
+  const bridge = customBridge ?? defaultBridge;
   if (llm) bridge.llm = llm;
   const prefs: UiPreferences = { ...DEFAULT_UI_PREFERENCES, ...over };
   const props = {
@@ -72,6 +73,27 @@ describe('SettingsView — Jira bölümü', () => {
     expect(screen.getByLabelText('Jira adresi')).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Vazgeç' }));
     expect(screen.queryByLabelText('Jira adresi')).toBeNull();
+  });
+
+  it('eklentide Koşum kanıtı sekmesinin nasıl açıldığını söyler; sekmenin olmadığı web panelinde söylemez', async () => {
+    const hint = /Koşum kanıtı sekmesi, Xray için/;
+    setup();
+    expect(screen.queryByText(hint)).toBeNull();
+    cleanup();
+
+    const { bridge } = makeBridge();
+    const extension = {
+      ...bridge, mode: 'extension', captureExecutionScreenshot: vi.fn(), jira: { ...bridge.jira, saveExecutionEvidence: vi.fn() },
+    } as unknown as HostBridge;
+    setup({}, false, undefined, extension);
+    expect(screen.getByText(hint)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: "Jira'yı bağla" }));
+    expect(screen.getAllByText(hint)).toHaveLength(1);
+    cleanup();
+
+    // Adres yazılırken satır yerinde kalır (düzen kaymaz)
+    setup({ jiraBaseUrl: 'https://jira.example.test' }, false, undefined, extension);
+    expect(screen.getByText(hint)).toBeVisible();
   });
 
   it('"Jira bağlantısını kaldır" adresi ve bağlantı bilgilerini siler, oturum anahtarını temizler', async () => {

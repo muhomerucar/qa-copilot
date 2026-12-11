@@ -442,6 +442,11 @@ export function isJiraExportEnabled(prefs: Pick<UiPreferences, 'jiraBaseUrl'>): 
   return prefs.jiraBaseUrl.trim().length > 0;
 }
 
+/** Koşum kanıtı yalnızca ekran görüntüsü alıp Xray'e yazabilen eklentide vardır. Sekme için ayrıca Jira Data Center adresi gerekir. */
+export function supportsExecutionEvidence(bridge: HostBridge): boolean {
+  return bridge.mode === 'extension' && !!bridge.captureExecutionScreenshot && !!bridge.jira?.saveExecutionEvidence;
+}
+
 export function sanitizePreferences(raw: unknown): UiPreferences {
   const out: Record<string, unknown> = {
     ...DEFAULT_UI_PREFERENCES,
