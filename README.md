@@ -34,7 +34,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisans-MIT-007c85" alt="Lisans: MIT"></a>
 </p>
 
-**Son sürüm: [v0.4.6](docs/surum-notlari/v0.4.6.md).** Xray test koşumuna maskelenmiş bulgu paketini ekleyebilir, testi listeden seçebilir ve eklerin ulaştığını görebilirsin.
+**Son sürüm: [v0.5.0](docs/surum-notlari/v0.5.0.md).** Yazdığın değerler adımlarda görünür, görseli yakınlaştırarak düzenler, ağ isteklerinde arama yapar ve Xray koşumuna yorum ekleyebilirsin.
 
 Pilot öncesi aşamada. Her değişiklik otomatik testlerden, erişilebilirlik ve gizlilik kapılarından geçer; eklenti, testlerde Chromium'a yüklenip uçtan uca sınanır. Henüz canlı ortamda denenmeyenler gerçek bir Jira ve Xray sunucusu ile Google Gemini dışındaki bulut AI sağlayıcılarıdır; tam liste [Bilinen sınırlar](docs/gelistirici-rehberi.md#bilinen-sınırlar) bölümünde, eski sürümler [sürüm notlarında](docs/surum-notlari/).
 
@@ -58,7 +58,7 @@ Web demosunda **Örnek vakayla dene** düğmesini seç. Tüm veriler kendi taray
 <summary>Her adımda neler var?</summary>
 <br>
 
-1. **Yakala.** Eklentide `Alt+Shift+B` (macOS'ta `⌥⇧B`) ile ekran görüntüsü alabilirsin. Web paneline ekran görüntüsü, HAR, cURL, Android Logcat veya iOS crash dosyası bırakabilir ya da panodaki içeriği (`⌘V` / `Ctrl+V`) yapıştırabilirsin. Ağ hatası olmasa da **Ağ istekleri → İncele** bölümünden başarılı istekleri tek tek bulguya ekleyebilirsin. Kayıt sırasında yavaş istekler, bir adımdan sonraki bekleme ve sayfanın açılış ölçümleri (LCP, CLS, INP) **Performans** satırında iyi, iyileştirilmeli ya da kötü olarak görünür.
+1. **Yakala.** Eklentide `Alt+Shift+B` (macOS'ta `⌥⇧B`) ile ekran görüntüsü alabilirsin. Web paneline ekran görüntüsü, HAR, cURL, Android Logcat veya iOS crash dosyası bırakabilir ya da panodaki içeriği (`⌘V` / `Ctrl+V`) yapıştırabilirsin. Ağ hatası olmasa da **Ağ istekleri → İncele** bölümünden başarılı istekleri arayıp bulguya ekleyebilirsin. Kayıt sırasında yavaş istekler, bir adımdan sonraki bekleme ve sayfanın açılış ölçümleri (LCP, CLS, INP) **Performans** satırında iyi, iyileştirilmeli ya da kötü olarak görünür.
 2. **Kontrol Et.** TCKN, IBAN, kart numarası, e-posta ve erişim anahtarları otomatik maskelenir. Hangi verinin hangi etiketle değiştiğini tek listede görürsün.
 3. **Bulgu Kaydı.** Başlığı ve adımları düzenler, **Raporu kopyala** ile panoya alır ya da maskelenmiş `.zip` paketini indirirsin. Göndermeden önce neyin gideceği tek kartta yazar.
 
@@ -107,11 +107,11 @@ Eklentiyle kayıt yaparken bir tıklamadan sonraki bekleme, en yavaş istek ve s
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/vitrin-koyu.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/vitrin.png">
-    <img src="docs/assets/vitrin.png" alt="Görseli düzenle penceresi: müşteri bilgileri Gizle ile kapatılmış, hata bölgesi Vurgula ile çerçevelenmiş. Yanda Kanıt ve zaman çizgisi kartı: 1 alan gizlendi rozeti, hata sayıları ve olay listesi" width="860">
+    <img src="docs/assets/vitrin.png" alt="Görseli düzenle penceresi: müşteri bilgileri Gizle ile tek renkle kapatılmış, hata bölgesi Vurgula ile çerçevelenmiş. Yanda Kanıt ve zaman çizgisi kartı: 1 alan gizlendi rozeti, hata sayıları ve olay listesi" width="860">
   </picture>
 </p>
 
-Ekran görüntüsünün yanındaki **Görseli düzenle** düğmesi düzenleyiciyi açar. **Gizle** hassas alanı kalıcı olarak kapatır, **Vurgula** hata bölgesine çerçeve çizer. Görseldeki yazı otomatik okunmadığı için hangi alanın gizleneceğine sen karar verirsin.
+Ekran görüntüsünün yanındaki **Görseli düzenle** düğmesi düzenleyiciyi açar. **Gizle** hassas alanı kalıcı olarak kapatır, **Vurgula** hata bölgesine sonradan silebileceğin bir çerçeve çizer. Görseldeki yazı otomatik okunmadığı için hangi alanın gizleneceğine sen karar verirsin.
 
 ## Jira kullanıyorsan
 
@@ -135,11 +135,11 @@ Bulgu kaydını Jira Data Center veya Jira Cloud'a doğrudan gönderebilirsin. *
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kosum-kaniti-koyu.png">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/kosum-kaniti.png">
-    <img src="docs/assets/kosum-kaniti.png" alt="Eklentide Koşum kanıtı sekmesi: Koşum kaydı ve seçili test, Koşum sonucu Başarısız, altında işaretli Maskelenmiş bulgu paketi ve Okunur özet ile Koşuma kaydet düğmesi" width="360">
+    <img src="docs/assets/kosum-kaniti.png" alt="Eklentide Koşum kanıtı sekmesi: Koşum kaydı ve seçili test, Koşum sonucu Başarısız, altında işaretli Maskelenmiş bulgu paketi ve Okunur özet, isteğe bağlı Koşum yorumu ve Koşuma kaydet düğmesi" width="360">
   </picture>
 </p>
 
-Jira Data Center'a bağlıysan eklentide **Koşum kanıtı** sekmesi açılır. Xray'deki mevcut bir test koşumuna ekran görüntüsü, maskelenmiş bulgu paketi ve okunur özet ekler, koşumun sonucunu güncellersin. Xray Cloud desteklenmez.
+Jira Data Center kullanıyorsan eklentideki **Koşum kanıtı** sekmesini aç. Xray'deki mevcut bir test koşumuna ekran görüntüsü, maskelenmiş bulgu paketi, okunur özet ve yorum ekler, koşumun sonucunu güncellersin. Xray Cloud desteklenmez.
 
 Bağlantı, görsel düzenleme ve kayıt adımları için [kullanım kılavuzuna bak](docs/kullanim-kilavuzu.md#xray-test-koşumuna-kanıt-ekleme).
 

@@ -448,3 +448,13 @@ Kullanıcının yeni sürüm için verdiği maddeler. Sürüm notu: [docs/surum-
 - Jira'ya eklenen `.zip`, indirilen `.zip` ile aynı maskeleme ayarlarını kullanır.
 - Ağ geçidi: `execution-tests`, `execution-statuses`, `execution-run-status` uçları. Eski ağ geçidi `.zip`/`.txt` ve bulgu bağlantısını reddeder.
 - Açık: gerçek Xray Data Center'da canlı doğrulama (docs/16 §3).
+
+## v0.5.0 kapsamı (11 Aralık 2026)
+
+- Adımlarda alan adı ve maskelenmiş değer; istek ayrıntısı Başlıklar, İstek, Yanıt sekmelerinde (`2c60d73`).
+- Xray koşum yorumu ve içerik seçimi, her zaman görünen **Koşum kanıtı** sekmesi (`02bf5c4`); yalnız sonuç kaydı (`5567554`).
+- Dört dalgalık denetim düzeltmeleri: kayıt sürekliliği ve "Kaydı sil", görsel düzenleyici (özgün boyut, yakınlaştırma, silinebilir vurgu), ağ isteklerinde arama ve toplu seçim, `×N` tekrar ayrıntısı, geç yüklenen ekranlar (`85bf173`).
+- Maskelenen veri geçiş sayısıyla değil farklı değer sayısıyla bildirilir: `countMaskedValues` (`b58f71b`).
+- Sürüm bilgisi kapısı `pnpm release:check` ve yalnız belge değişen push için kısa CI (`0c7e407`, `dcbcdbd`).
+- Bütçe: Side Panel toplam JS'inde yaklaşık 5 KB pay kaldı; yeni özellikten önce yer açılmalı.
+- Açık: gerçek Xray Data Center, kurumsal Jira ve Gemini dışındaki AI sağlayıcılarında canlı doğrulama; ayrıntılı ağ gövdelerinin AI istemine girip girmeyeceği kararı.
