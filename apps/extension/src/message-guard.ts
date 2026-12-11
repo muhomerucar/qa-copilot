@@ -45,16 +45,12 @@ const MAX_NOISE_INCREMENT = 1000;
 
 /** Sayfa bağlamının (content script) gönderebileceği tek mesaj türleri. */
 const CONTENT_SCRIPT_TYPES = new Set(['PUSH_USER_STEP', 'PUSH_CONSOLE_ERROR', 'PUSH_NETWORK_ERROR', 'PUSH_NETWORK_REQUEST', 'PUSH_PAGE_VITALS', 'INCREMENT_NOISE']);
-const CapturedNetworkRequestSchema = NetworkRequestSchema.omit({ id: true, responsePreview: true }).strict();
-const BasicNetworkRequestSchema = CapturedNetworkRequestSchema.omit({
-  requestHeaders: true, responseHeaders: true, requestBody: true, responseBody: true, bodyCapture: true,
-});
-const WireNetworkErrorSchema = NetworkErrorSchema.extend({ timestamp: NetworkRequestSchema.shape.timestamp }).strict();
-const BasicNetworkErrorSchema = WireNetworkErrorSchema.omit({ bodyCapture: true });
-const DetailedNetworkErrorSchema = WireNetworkErrorSchema.merge(NetworkRequestSchema.pick({
+/** Her ağ olayı gövde durumuyla ve sürmekte olan kaydın kimliğiyle gelir; arka plan kimliği oturumla karşılaştırır. */
+const WireNetworkRequestSchema = NetworkRequestSchema.omit({ id: true, responsePreview: true }).required({ bodyCapture: true }).strict();
+const WireNetworkErrorSchema = NetworkErrorSchema.extend({ timestamp: NetworkRequestSchema.shape.timestamp }).merge(NetworkRequestSchema.pick({
   requestHeaders: true, responseHeaders: true, requestBody: true, responseBody: true, bodyCapture: true,
 })).required({ bodyCapture: true }).strict();
-const CaptureIdSchema = z.string().uuid().optional();
+const CaptureIdSchema = z.string().uuid();
 
 /** Dedike `case` ile doğrulanan türler; geri kalan panel mesajları `PANEL_MESSAGE_SCHEMAS` ile doğrulanır. */
 type DedicatedType =
@@ -160,19 +156,19 @@ export function validateIncomingMessage(raw: unknown, sender: SenderLike, runtim
       return parsed.success ? { ok: true, msg: { type: msg.type, payload: parsed.data } } : { ok: false, reason: 'Geçersiz konsol hatası.' };
     }
     case 'PUSH_NETWORK_ERROR': {
-      if (tooLarge(msg.payload, msg.captureId ? MAX_NETWORK_PAYLOAD_CHARS : undefined)) return { ok: false, reason: 'Payload çok büyük.' };
-      const scope = CaptureIdSchema.safeParse(msg.captureId);
-      const parsed = (scope.success && scope.data ? DetailedNetworkErrorSchema : BasicNetworkErrorSchema).safeParse(msg.payload);
-      return scope.success && parsed.success
-        ? { ok: true, msg: { type: msg.type, payload: parsed.data, ...(scope.data ? { captureId: scope.data } : {}) } }
+      if (tooLarge(msg.payload, MAX_NETWORK_PAYLOAD_CHARS)) return { ok: false, reason: 'Payload çok büyük.' };
+      const captureId = CaptureIdSchema.safeParse(msg.captureId);
+      const parsed = WireNetworkErrorSchema.safeParse(msg.payload);
+      return captureId.success && parsed.success
+        ? { ok: true, msg: { type: msg.type, payload: parsed.data, captureId: captureId.data } }
         : { ok: false, reason: 'Geçersiz ağ hatası.' };
     }
     case 'PUSH_NETWORK_REQUEST': {
-      if (tooLarge(msg.payload, msg.captureId ? MAX_NETWORK_PAYLOAD_CHARS : undefined)) return { ok: false, reason: 'Payload çok büyük.' };
-      const scope = CaptureIdSchema.safeParse(msg.captureId);
-      const parsed = (scope.success && scope.data ? CapturedNetworkRequestSchema : BasicNetworkRequestSchema).safeParse(msg.payload);
-      return scope.success && parsed.success
-        ? { ok: true, msg: { type: msg.type, payload: parsed.data, ...(scope.data ? { captureId: scope.data } : {}) } }
+      if (tooLarge(msg.payload, MAX_NETWORK_PAYLOAD_CHARS)) return { ok: false, reason: 'Payload çok büyük.' };
+      const captureId = CaptureIdSchema.safeParse(msg.captureId);
+      const parsed = WireNetworkRequestSchema.safeParse(msg.payload);
+      return captureId.success && parsed.success
+        ? { ok: true, msg: { type: msg.type, payload: parsed.data, captureId: captureId.data } }
         : { ok: false, reason: 'Geçersiz ağ isteği.' };
     }
     case 'PUSH_PAGE_VITALS': {

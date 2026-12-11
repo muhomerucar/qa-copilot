@@ -50,11 +50,11 @@ Her bulgu aynı 3 sakin adımdan geçer: **`1. Yakala → 2. Kontrol Et → 3. B
 
 ##### Canlı ağ ayrıntıları
 
-Kaydı başlatmadan önce **Ağ ayrıntılarını kaydet** kutusunu işaretleyip kaydı başlat. Kutu ilk açılışta kapalıdır; bir kez işaretlersen sonraki kayıtlarda da işaretli gelir. Kayıt sürerken **Ağ isteklerini incele** ile başarılı ve hatalı çağrıları aynı listede aç. Bir satırı seçtiğinde durum ve sürenin altında üç sekme açılır: **Başlıklar**, **İstek** ve **Yanıt**. Başlıklar ile gövdeler maskelenmiş görünür, JSON girintili yazılır. Aynı sekmeler kayıt bittikten sonra **Ağ ve konsol hataları → İncele** içinde de vardır.
+Kayıt sürerken sayfanın yaptığı çağrılar panelde listelenir; geliştirici araçlarını açman ya da bir ayar yapman gerekmez. Bir satıra tıkladığında üç sekme açılır: **Başlıklar**, **İstek** (sorgu parametreleri ve istek gövdesi) ve **Yanıt**. Çağrı başka bir servise gitse de (ör. sayfa `www.site.com`, API `api.site.com`) ayrıntıları görünür. Şifre, erişim anahtarı gibi değerler maskelenir, JSON girintili yazılır. Aynı sekmeler kayıt bittikten sonra **Ağ istekleri → İncele** ve **Ağ ve konsol hataları → İncele** içinde de vardır.
 
-Başarılı bir çağrıda **Pakete ekle** kutusunu işaretlersen çağrı, kayıt bitince Adım 1'e seçili gelir. Seçimi burada değiştirebilirsin. Ayrıntılı yakalama kaydın başladığı sitenin çağrılarına veya Ayarlar'da etkinleştirdiğin servislere uygulanır. Panel JSON, XML, HTML, düz metin ve form gövdelerini 32 KiB'a kadar gösterir. Uzun bir kayıtta yer açmak için en eski gövdeler düşer, pakete eklediğin çağrılar en sona kalır. Boş, erişilemeyen ve sınırı aşan gövdelerin durumu satırda görünür.
+Başarılı bir çağrıda **Pakete ekle** kutusunu işaretlersen çağrı, kayıt bitince Adım 1'e seçili gelir. Seçimi burada değiştirebilirsin. Panel JSON, XML, HTML, düz metin ve form gövdelerini 128 KiB'a kadar gösterir. Uzun bir kayıtta yer açmak için en eski gövdeler düşer, pakete eklediğin çağrılar en sona kalır.
 
-Ayrıntısı kaydedilmeyen bir çağrının satırı nedenini söyler. Çağrı başka bir servise gidiyorsa (ör. sayfa `www.site.com`, API `api.site.com`) satırdaki **Bu servisin ayrıntılarını kaydet** bağlantısına tıkla. Kayıt sürüyorsa o servisin yeni çağrıları hemen ayrıntılı kaydedilir; önceden kaydedilmiş çağrı ayrıntı kazanmaz. Kayıt bittikten sonra eklersen ayrıntılar sonraki kayıtta gelir. Bağlantı **Ağ ayrıntılarını kaydet** tercihini de açar. Eklediğin servisleri **Ayarlar > Ayrıntısı kaydedilen servisler** listesinden kaldırabilirsin.
+Görünmeyenler: tarayıcının kendi eklediği başlıklar (`User-Agent`, `Cookie`), başka adresteki sunucunun paylaşmadığı yanıt başlıkları, sayfaya gömülü çerçevelerin (iframe) çağrıları ve kayıt başlamadan önce yapılan çağrılar.
 
 #### B) Mobil, API veya Dosya ile Kanıt Ekleme (Web Paneli & Eklenti)
 Eklenti başlatmadan da doğrudan kanıt toplayabilirsin:

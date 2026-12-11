@@ -280,13 +280,13 @@ import { createInputTracker } from './input-tracker.js';
       sendToBackground({
         type: 'PUSH_NETWORK_ERROR',
         payload: msg.payload as Extract<ExtensionRequestMessage, { type: 'PUSH_NETWORK_ERROR' }>['payload'],
-        ...(msg.captureId !== undefined ? { captureId: msg.captureId } : {}),
+        captureId: msg.captureId ?? '',
       });
     } else if (msg.kind === 'NETWORK_REQUEST' && msg.payload && typeof msg.payload === 'object') {
       sendToBackground({
         type: 'PUSH_NETWORK_REQUEST',
         payload: msg.payload as Extract<ExtensionRequestMessage, { type: 'PUSH_NETWORK_REQUEST' }>['payload'],
-        ...(msg.captureId !== undefined ? { captureId: msg.captureId } : {}),
+        captureId: msg.captureId ?? '',
       });
     } else if (msg.kind === 'NAVIGATE' && typeof msg.payload === 'string') {
       recordNavigation(msg.payload);

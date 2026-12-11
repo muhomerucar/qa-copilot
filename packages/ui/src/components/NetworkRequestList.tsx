@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { NetworkRequest } from '@qa-copilot/core';
 import { formatEvidenceTime } from '../timeline.js';
-import { MissingNetworkDetails, type NetworkDetailOriginsControl } from './MissingNetworkDetails.js';
 import { NetworkRequestDetails } from './NetworkRequestDetails.js';
 
 /** Yazılan her sözcük yöntemde, adreste ya da durum kodunda geçmelidir. */
@@ -29,12 +28,12 @@ export interface NetworkRequestListProps {
   requests: NetworkRequest[];
   selectedIds: ReadonlySet<string>;
   onToggle: (ids: string[], checked: boolean) => void;
-  detailOrigins?: NetworkDetailOriginsControl | undefined;
 }
 
 /** Yakala adımında pakete girecek isteklerin seçimi. Toplu seçim yalnızca listelenen istekleri değiştirir. */
-export function NetworkRequestList({ requests, selectedIds, onToggle, detailOrigins }: NetworkRequestListProps) {
+export function NetworkRequestList({ requests, selectedIds, onToggle }: NetworkRequestListProps) {
   const [query, setQuery] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const visible = requests.filter((request) => matchesRequest(request, query));
   const ids = visible.map(({ id }) => id);
   const selectedCount = ids.filter((id) => selectedIds.has(id)).length;
@@ -55,39 +54,47 @@ export function NetworkRequestList({ requests, selectedIds, onToggle, detailOrig
         </div>
       )}
       <ul className="qc-request-list" aria-label="Ağ istekleri">
-        {visible.map((request) => (
-          <li key={request.id}>
-            <label className="qc-request-option">
-              <input
-                type="checkbox"
-                className="qc-checkbox"
-                checked={selectedIds.has(request.id)}
-                onChange={(event) => onToggle([request.id], event.target.checked)}
-              />
-              <span className="qc-minw-0">
-                <code className="qc-mono">{request.method} {request.url}</code>
-                <span className="qc-row-meta">
-                  {request.status}, {formatEvidenceTime(request.timestamp)}
-                  {request.durationMs !== undefined ? `, ${request.durationMs} ms` : ''}
-                </span>
-              </span>
-            </label>
-            {request.bodyCapture ? (
-              <details>
-                <summary>İstek ayrıntıları</summary>
-                <NetworkRequestDetails entry={request} />
-              </details>
-            ) : (
-              <MissingNetworkDetails url={request.url} live={false} control={detailOrigins} />
-            )}
-            {request.responsePreview && (
-              <details>
-                <summary>Maskelenmiş yanıt kesiti</summary>
-                <pre className="qc-code">{request.responsePreview}</pre>
-              </details>
-            )}
-          </li>
-        ))}
+        {visible.map((request) => {
+          const name = `${request.method} ${request.url}`;
+          const meta = `${request.status}, ${formatEvidenceTime(request.timestamp)}${request.durationMs !== undefined ? `, ${Math.round(request.durationMs)} ms` : ''}`;
+          const showDetail = expandedId === request.id;
+          const choice = (label?: string) => (
+            <input type="checkbox" className="qc-checkbox" checked={selectedIds.has(request.id)} aria-label={label}
+              onChange={(event) => onToggle([request.id], event.target.checked)} />
+          );
+          return (
+            <li key={request.id}>
+              {request.bodyCapture ? (
+                <>
+                  {/* Kutu pakete ekler, satır ayrıntıyı açar */}
+                  <div className="qc-inspector-row">
+                    {choice(`${name} isteğini pakete ekle`)}
+                    <button type="button" className="qc-inspector-toggle" aria-expanded={showDetail}
+                      onClick={() => setExpandedId(showDetail ? null : request.id)}>
+                      <code className="qc-inspector-path qc-mono">{name}</code>
+                      <span className="qc-inspector-meta">{meta}</span>
+                    </button>
+                  </div>
+                  {showDetail && <div className="qc-inspector-drawer"><NetworkRequestDetails entry={request} /></div>}
+                </>
+              ) : (
+                <label className="qc-request-option">
+                  {choice()}
+                  <span className="qc-minw-0">
+                    <code className="qc-mono">{name}</code>
+                    <span className="qc-row-meta">{meta}</span>
+                  </span>
+                </label>
+              )}
+              {request.responsePreview && (
+                <details>
+                  <summary>Maskelenmiş yanıt kesiti</summary>
+                  <pre className="qc-code">{request.responsePreview}</pre>
+                </details>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

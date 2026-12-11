@@ -457,4 +457,10 @@ Kullanıcının yeni sürüm için verdiği maddeler. Sürüm notu: [docs/surum-
 - Maskelenen veri geçiş sayısıyla değil farklı değer sayısıyla bildirilir: `countMaskedValues` (`b58f71b`).
 - Sürüm bilgisi kapısı `pnpm release:check` ve yalnız belge değişen push için kısa CI (`0c7e407`, `dcbcdbd`).
 - Bütçe: Side Panel toplam JS'inde yaklaşık 5 KB pay kaldı; yeni özellikten önce yer açılmalı.
-- Açık: gerçek Xray Data Center, kurumsal Jira ve Gemini dışındaki AI sağlayıcılarında canlı doğrulama; ayrıntılı ağ gövdelerinin AI istemine girip girmeyeceği kararı.
+- Açık: gerçek Xray Data Center, kurumsal Jira ve Gemini dışındaki AI sağlayıcılarında canlı doğrulama.
+
+## v0.5.0 sonrası (yayın bekliyor)
+
+- Kayıt sırasında her servisin istek ve yanıt başlıkları, sorgu parametreleri ve gövdeleri ayar gerektirmeden görünür (docs/14). "Ağ ayrıntılarını kaydet" kutusu, köken kapsamı ve servis listesi kaldırıldı; gövde sınırı 32 → 128 KiB.
+- AI istemi: hatada gövdelerin ilk 2.000 karakteri gider, başarılı çağrının gövdesi gitmez (`PROMPT_VERSION` 1.5.0).
+- Bilinen sınır: tarayıcının eklediği başlıklar ve iframe çağrıları görünmez; `chrome.webRequest` izni gerekir.

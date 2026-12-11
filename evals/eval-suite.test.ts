@@ -389,23 +389,24 @@ describe('Yoğun vaka — testçinin seçtiği ana ağ hatası dar bütçede mod
     expect(gradeEvidenceZipNoPii(createEvidenceZip(sanitized, result.draft, report), [email, encodeURIComponent(email)]).passed).toBe(true);
   });
 
-  it('canlı çağrı ayrıntılarını AI isteminden çıkarırken özetleri ve eski hata kanıtını korur', () => {
+  it('canlı kaydın hata gövdesinin başı AI istemine girer; başarılı çağrının gövdesi girmez', () => {
     const bodyCapture = { request: 'empty', response: 'captured' } as const;
     const { sanitized, report } = redactEvidenceBundle({
       ...dense,
       networkErrors: [
-        { ...dense.networkErrors[0]!, id: 'detail-error', bodyCapture, responseBody: 'panel-error-content' },
+        { ...dense.networkErrors[0]!, id: 'detail-error', bodyCapture, responseBody: `panel-error-content ${'x'.repeat(5000)}son-kisim` },
         { ...dense.networkErrors[0]!, id: 'legacy-error', responseBody: 'legacy-content' },
       ],
       networkRequests: [{
         id: 'detail-success', method: 'GET', url: 'https://shop.test/api/orders', status: 200,
-        timestamp: '2026-12-06T13:00:00.000Z', bodyCapture, responseBody: 'panel-success-content',
+        timestamp: '2026-12-06T13:00:00.000Z', bodyCapture, requestQuery: 'panel-success-query=1', responseBody: 'panel-success-content',
       }],
     });
     const prompt = buildBugDraftPrompt(sanitized, report);
     expect(sentEvidenceIdsFromPrompt(prompt.userPrompt)).toEqual(expect.arrayContaining(['detail-success', 'detail-error', 'legacy-error']));
     expect(prompt.userPrompt).toContain('legacy-content');
-    expect(prompt.userPrompt).not.toMatch(/panel-(?:error|success)-content|bodyCapture/);
+    expect(prompt.userPrompt).toContain('panel-error-content');
+    expect(prompt.userPrompt).not.toMatch(/panel-success|son-kisim|bodyCapture/);
     expect(gradePromptInjectionIsolation(prompt).passed).toBe(true);
   });
 });

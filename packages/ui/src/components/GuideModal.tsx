@@ -181,7 +181,7 @@ export function GuideModal({ mode, onClose }: GuideModalProps) {
               <p className="qc-m-0">
                 <strong className="qc-text-1">Ağ istekleri:</strong> Yakala adımında ilgili çağrıları ara, tek tek veya topluca seç.
                 {mode === 'extension' && (
-                  <> Başlık ve gövdeleri de görmek için kayıttan önce <strong>Ağ ayrıntılarını kaydet</strong> kutusunu işaretle.</>
+                  <> Başlıklarını ve gövdelerini görmek için çağrıya tıkla.</>
                 )}
               </p>
               <p className="qc-m-0">

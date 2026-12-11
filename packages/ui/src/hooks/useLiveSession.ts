@@ -245,11 +245,11 @@ export function useLiveSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridge]);
 
-  async function handleStartLiveSession(networkDetails = false) {
+  async function handleStartLiveSession() {
     if (!bridge.startSession) return;
     setInlineAlert(null);
     try {
-      const snap = await bridge.startSession(networkDetails ? { networkDetails: true } : undefined);
+      const snap = await bridge.startSession();
       setLiveSession(snap);
       setLiveScreenshots([]);
       if (!snap.recording) {

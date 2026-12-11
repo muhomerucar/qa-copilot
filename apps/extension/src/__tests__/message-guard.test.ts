@@ -15,6 +15,8 @@ const fromPanel = { id: RUNTIME, url: `chrome-extension://${RUNTIME}/sidepanel.h
 
 const step = { id: 's1', timestamp: '14:20:03', action: 'click', label: 'Kuponu Uygula' };
 const netErr = { id: 'n1', timestamp: '2026-12-09T11:20:07.000Z', method: 'POST', url: 'https://a.test/x', status: 500 };
+const netDetail = { ...netErr, bodyCapture: { request: 'empty', response: 'captured' }, responseBody: 'Test yanıtı' };
+const captureId = 'ed76548d-4352-4aa2-96ed-645712443f2f';
 const conErr = { id: 'c1', timestamp: '14:20:07', level: 'error', message: 'TypeError' };
 
 describe('validateIncomingMessage — gönderici ve payload doğrulaması', () => {
@@ -63,31 +65,31 @@ describe('validateIncomingMessage — gönderici ve payload doğrulaması', () =
 
   it('pozitif: content script geçerli PUSH_* olaylarını gönderebilir', () => {
     expect(validateIncomingMessage({ type: 'PUSH_USER_STEP', payload: step }, fromPage, RUNTIME).ok).toBe(true);
-    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: netErr }, fromPage, RUNTIME).ok).toBe(true);
+    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: netDetail, captureId }, fromPage, RUNTIME).ok).toBe(true);
     expect(validateIncomingMessage({ type: 'PUSH_CONSOLE_ERROR', payload: conErr }, fromPage, RUNTIME).ok).toBe(true);
   });
 
-  it('ağ ayrıntısı için oturum kimliğini ve istek başlangıç zamanını doğrular', () => {
-    const payload = { ...netErr, bodyCapture: { request: 'empty', response: 'captured' }, responseBody: 'Test yanıtı' };
-    const captureId = 'ed76548d-4352-4aa2-96ed-645712443f2f';
-    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload, captureId }, fromPage, RUNTIME).ok).toBe(true);
-    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload }, fromPage, RUNTIME).ok).toBe(false);
-    // En büyük iki gövde, JSON kaçışlarıyla uzasa da ayrıntılı kayıttan düşmez; kimliksiz olayda sınır aynı kalır
+  it('ağ olayı kaydın kimliğini, gövde durumunu ve istek başlangıç zamanını taşımak zorundadır', () => {
+    const ok = (payload: object, id: unknown = captureId) =>
+      validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload, captureId: id }, fromPage, RUNTIME).ok;
+    expect(ok(netDetail)).toBe(true);
+    for (const id of [null, '', 'kimlik']) expect(ok(netDetail, id)).toBe(false);
+    expect(ok(netErr)).toBe(false);
+    expect(ok({ ...netDetail, timestamp: '14:20:07' })).toBe(false);
+    // En büyük iki gövde, JSON kaçışlarıyla uzasa da düşmez
     const body = '"'.repeat(MAX_NETWORK_DETAIL_BODY_BYTES);
-    const big = { ...payload, requestBody: body, responseBody: body };
-    expect(JSON.stringify(big).length).toBeGreaterThan(100_000);
-    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: big, captureId }, fromPage, RUNTIME).ok).toBe(true);
-    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: { ...netErr, requestBody: body, responseBody: body } }, fromPage, RUNTIME).ok)
-      .toBe(false);
-    expect(validateIncomingMessage({ type: 'PUSH_NETWORK_ERROR', payload: { ...netErr, timestamp: '14:20:07' } }, fromPage, RUNTIME).ok)
-      .toBe(false);
+    expect(ok({ ...netDetail, requestBody: body, responseBody: body })).toBe(true);
+    expect(ok({ ...netDetail, requestBody: `${body}"` })).toBe(false);
   });
 
   it('canlı ağ isteği yalnızca sınırlı HTTP çağrı alanlarını taşıyabilir', () => {
-    const payload = { method: 'GET', url: 'https://a.test/stock', status: 200, timestamp: '2026-12-06T13:00:00.000Z' };
-    const valid = { type: 'PUSH_NETWORK_REQUEST', payload };
+    const payload = {
+      method: 'GET', url: 'https://a.test/stock', status: 200, timestamp: '2026-12-06T13:00:00.000Z',
+      bodyCapture: { request: 'empty', response: 'captured' }, requestQuery: 'sayfa=2',
+    };
+    const valid = { type: 'PUSH_NETWORK_REQUEST', payload, captureId };
     expect(validateIncomingMessage(valid, fromPage, RUNTIME).ok).toBe(true);
-    for (const extra of [{ id: 'sayfadan-gelen-kimlik' }, { responsePreview: '{"example":"body"}' }, { status: 500 }]) {
+    for (const extra of [{ id: 'sayfadan-gelen-kimlik' }, { responsePreview: '{"example":"body"}' }, { status: 500 }, { bodyCapture: undefined }]) {
       expect(validateIncomingMessage({ ...valid, payload: { ...payload, ...extra } }, fromPage, RUNTIME).ok).toBe(false);
     }
   });

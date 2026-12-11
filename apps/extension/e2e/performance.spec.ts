@@ -74,7 +74,7 @@ test('gerçek eklenti: yavaş istek, adım beklemesi ve sayfa ölçümü pakete 
     await recorded.bringToFront();
     // Kayıt sayfa yüklendikten sonra başlar: LCP ve kayma `buffered` ile yine okunur
     expect(await rpc('START_SESSION')).toMatchObject({ recording: true });
-    await recorded.waitForFunction(() => typeof (window as unknown as Record<string, unknown>).__qaCopilotPerfObserver === 'function');
+    await recorded.waitForFunction(() => typeof (window as unknown as Record<string, unknown>).__qaCopilotPerfV2 === 'function');
 
     await recorded.click('#ode');
     await expect(recorded.locator('#sonuc')).toHaveText('Tamamlandı', { timeout: 10_000 });

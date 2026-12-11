@@ -85,7 +85,6 @@ import { useByoChat } from './hooks/useByoChat.js';
 import { useEvidenceIngest } from './hooks/useEvidenceIngest.js';
 import { useLiveSession, type InlineAlertState } from './hooks/useLiveSession.js';
 import { useSessionSummary } from './hooks/useSessionSummary.js';
-import { useNetworkDetailOrigins } from './hooks/useNetworkDetailOrigins.js';
 import { newEvidenceId } from './ingest.js';
 import { LiveNetworkInspector } from './components/LiveNetworkInspector.js';
 
@@ -126,7 +125,6 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
     return initial;
   });
   const [teamConfig, setTeamConfig] = useState<TeamConfig | null>(() => bridge.loadTeamConfig?.() ?? null);
-  const detailOrigins = useNetworkDetailOrigins(bridge, () => setPrefs((prev) => ({ ...prev, recordNetworkDetails: true })));
   const [settingsEntry, setSettingsEntry] = useState<'general' | ConnectionSettingsTarget | null>(null);
   const showSettings = settingsEntry !== null;
   const [showJiraExportView, setShowJiraExportView] = useState(false);
@@ -1159,8 +1157,6 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             onChangeTrackedEnabled={(trackedEndpointsEnabled) => handleChangeTracking({ trackedEndpointsEnabled })}
             onChangeTrackedEndpoints={(trackedEndpoints) => handleChangeTracking({ trackedEndpoints })}
             observedHosts={liveSession.errorHosts}
-            detailOrigins={detailOrigins?.origins}
-            onRemoveDetailOrigin={detailOrigins ? (origin) => void detailOrigins.remove(origin) : undefined}
           />
         ) : showJiraExportView && redactionResult && draft ? (
           <JiraExportView
@@ -1210,9 +1206,7 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
             onStopLive={handleStopLiveSession}
             onDiscardLive={bridge.discardSession ? () => setConfirmDiscard(true) : undefined}
             onStartLive={handleStartLiveSession}
-            networkDetails={prefs.recordNetworkDetails}
-            onNetworkDetailsChange={(next) => setPrefs((prev) => ({ ...prev, recordNetworkDetails: next }))}
-            networkInspector={bridge.getLiveNetwork ? <LiveNetworkInspector key={liveSession.startedAt} bridge={bridge} session={liveSession} detailOrigins={detailOrigins} /> : undefined}
+            networkInspector={bridge.getLiveNetwork ? <LiveNetworkInspector key={liveSession.startedAt} bridge={bridge} session={liveSession} /> : undefined}
             isDragOver={isDragOver}
             onDragOverChange={setIsDragOver}
             onFilesDropped={handleIngestFiles}
@@ -1241,7 +1235,6 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
                   maskedPerformance={step1MaskedPerformance}
                   selectedRequestCount={filteredBundle?.networkRequests?.length ?? 0}
                   onNetworkRequestToggle={(ids, checked) => toggleEvidenceItem('networkRequestIds', ids, checked)}
-                  detailOrigins={detailOrigins}
                   onExplicitFileToggle={(id, checked) => toggleEvidenceItem('explicitFileIds', [id], checked)}
                   splitNetworkDetails={splitNetworkDetails}
                   primaryNetworkErrorIndex={primaryNetworkErrorIndex}

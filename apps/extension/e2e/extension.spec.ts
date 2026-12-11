@@ -410,7 +410,7 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
     await recorded.bringToFront();
     await panel.getByRole('button', { name: 'Kaydı başlat', exact: true }).dispatchEvent('click');
     await expect(panel.getByText('Kayıt açık', { exact: true })).toBeVisible();
-    await recorded.waitForFunction(() => Boolean((window as Window & { __qaCopilotCaptureActive?: unknown }).__qaCopilotCaptureActive));
+    await recorded.waitForFunction(() => Boolean((window as Window & { __qaCopilotCapture?: unknown }).__qaCopilotCapture));
     await recorded.getByRole('button', { name: 'Ödemeyi tamamla' }).click();
     await expect.poll(async () => (await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_SESSION_STATE' }))).errorsCount)
       .toBeGreaterThan(0);
@@ -1259,7 +1259,7 @@ test('gerçek Chromium: hatalı istekte izleme kimliği yakalanır; çapraz kayn
     });
     await page.addScriptTag({ path: path.join(distPath, 'content.js') });
     // Arka planın kayıt başında yazdığı oturum işareti (yoksa yakalayıcı susar)
-    await page.evaluate(() => { (window as unknown as { __qaCopilotCaptureActive: string }).__qaCopilotCaptureActive = 'test'; });
+    await page.evaluate(() => { (window as unknown as { __qaCopilotCapture: string }).__qaCopilotCapture = 'test'; });
     await page.addScriptTag({ path: path.join(distPath, 'page-interceptor.js') });
 
     const fireFetch = (url: string) => page.evaluate((u) => fetch(u).then(() => undefined, () => undefined), url);
@@ -1268,13 +1268,13 @@ test('gerçek Chromium: hatalı istekte izleme kimliği yakalanır; çapraz kayn
       return captured.find((c) => c.url.includes(needle))!;
     };
 
-    // 1) Aynı kaynak (fetch): izleme kimlikleri yakalanır, ilgisiz/gizli başlıklar yakalanmaz
+    // 1) Aynı kaynak (fetch): yanıt başlıkları yakalanır, çerez başlığı yakalanmaz
     await fireFetch('/api/pay');
     const same = await waitFor('/api/pay');
     expect(same.status).toBe(500);
     expect(same.responseHeaders?.['x-request-id']).toBe('same-origin-1');
     expect(same.responseHeaders?.traceparent).toContain('0af7651916cd43dd8448eb211c80319c');
-    expect(JSON.stringify(same.responseHeaders)).not.toMatch(/set-cookie|sid=gizli|x-internal-note|okunmamali/i);
+    expect(JSON.stringify(same.responseHeaders)).not.toMatch(/set-cookie|sid=gizli/i);
 
     // 2) Aynı kaynak (XHR): getResponseHeader ile aynı sonuç
     await page.evaluate(() => new Promise<void>((res) => {
@@ -1290,12 +1290,12 @@ test('gerçek Chromium: hatalı istekte izleme kimliği yakalanır; çapraz kayn
     await fireFetch('http://api.other.test/hidden');
     const hidden = await waitFor('/hidden');
     expect(hidden.status).toBe(502);
-    expect(hidden.responseHeaders).toBeUndefined();
+    expect(hidden.responseHeaders).not.toHaveProperty('x-request-id');
 
     // 4) Çapraz kaynak + Access-Control-Expose-Headers: kimlik yakalanır
     await fireFetch('http://api.other.test/exposed');
     const exposed = await waitFor('/exposed');
-    expect(exposed.responseHeaders).toEqual({ 'x-request-id': 'cross-origin-1' });
+    expect(exposed.responseHeaders).toMatchObject({ 'x-request-id': 'cross-origin-1' });
   } finally {
     await browser.close();
   }
@@ -1305,7 +1305,7 @@ test('gerçek Chromium: yakalanmamış hata ve Promise reddi yığın izini taş
   const browser = await chromium.launch({ channel: 'chromium', headless: true });
   try {
     const page = await browser.newPage();
-    await page.evaluate(() => { (window as unknown as { __qaCopilotCaptureActive: string }).__qaCopilotCaptureActive = 'test'; });
+    await page.evaluate(() => { (window as unknown as { __qaCopilotCapture: string }).__qaCopilotCapture = 'test'; });
     await page.addScriptTag({ path: path.join(distPath, 'page-interceptor.js') });
     const events = await page.evaluate(() => new Promise<Array<{ message: string; stack?: string }>>((resolve) => {
       const received: Array<{ message: string; stack?: string }> = [];
@@ -1359,14 +1359,20 @@ test('gerçek eklenti: izleme listesi açıkken liste dışı hata "normal kayı
     await panel.getByRole('button', { name: 'Kaydı başlat', exact: true }).click();
     await expect(panel.getByText('Kayıt açık')).toBeVisible();
 
+    const { captureId } = await panel.evaluate(async () =>
+      (await chrome.storage.session.get('qa_copilot_live_session_v1')).qa_copilot_live_session_v1 as { captureId: string });
     const send = (url: string) =>
       panel.evaluate(
-        (u) =>
+        ([u, id]) =>
           chrome.runtime.sendMessage({
             type: 'PUSH_NETWORK_ERROR',
-            payload: { id: `e2e-${Math.random()}`, url: u, method: 'GET', status: 500, timestamp: new Date().toISOString() },
+            captureId: id,
+            payload: {
+              id: `e2e-${Math.random()}`, url: u, method: 'GET', status: 500, timestamp: new Date().toISOString(),
+              bodyCapture: { request: 'empty', response: 'empty' },
+            },
           }),
-        url,
+        [url, captureId] as const,
       );
     await send('https://api.kurum.test/v1/odeme');
     await send('https://baska.example/v1/x');

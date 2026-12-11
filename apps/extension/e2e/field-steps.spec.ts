@@ -45,7 +45,7 @@ test('girilen değer adıma bir kez yazılır; şifre ve hassas alanlar yıldız
     await page.goto('http://127.0.0.1/form');
     await page.bringToFront();
     await panel.evaluate(() => chrome.runtime.sendMessage({ type: 'START_SESSION' }));
-    await page.waitForFunction(() => Boolean((window as unknown as Record<string, unknown>).__qaCopilotPageInstalled));
+    await page.waitForFunction(() => Boolean((window as unknown as Record<string, unknown>).__qaCopilotPageV2));
 
     const type = async (selector: string, text: string) => {
       await page.locator(selector).focus();

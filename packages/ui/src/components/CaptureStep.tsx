@@ -13,7 +13,6 @@ import type { BundleSetter, EvidenceSelection } from '../flow-types.js';
 import { NetworkErrorInspector, StepTimelineList } from './EvidenceInspectors.js';
 import { ScreenshotEditButton } from './ScreenshotEditButton.js';
 import { NetworkRequestList } from './NetworkRequestList.js';
-import type { NetworkDetailOriginsControl } from './MissingNetworkDetails.js';
 import { PerformanceRow } from './PerformanceRow.js';
 
 /**
@@ -43,8 +42,6 @@ export interface CaptureStepProps {
   maskedPerformance: EvidenceBundle['performance'];
   selectedRequestCount: number;
   onNetworkRequestToggle: (ids: string[], checked: boolean) => void;
-  /** Ayrıntısı olmayan çağrıda "Bu servisin ayrıntılarını kaydet" (eklenti). */
-  detailOrigins?: NetworkDetailOriginsControl | undefined;
   onExplicitFileToggle: (id: string, checked: boolean) => void;
   splitNetworkDetails: boolean;
   primaryNetworkErrorIndex: number | undefined;
@@ -90,7 +87,6 @@ export function CaptureStep({
   maskedPerformance,
   selectedRequestCount,
   onNetworkRequestToggle,
-  detailOrigins,
   onExplicitFileToggle,
   splitNetworkDetails,
   primaryNetworkErrorIndex,
@@ -334,7 +330,6 @@ export function CaptureStep({
                   requests={maskedRequests}
                   selectedIds={new Set(selected.networkRequestIds)}
                   onToggle={onNetworkRequestToggle}
-                  detailOrigins={detailOrigins}
                 />
               )}
             </div>

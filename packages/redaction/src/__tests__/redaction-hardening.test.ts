@@ -36,6 +36,16 @@ describe('Canlı ağ ayrıntılarının maskelemesi', () => {
     expect(parsed.get('display')).toBe('[REDACTED:EMAIL_1]');
   });
 
+  it('sorgu dizesinde hassas parametreler maskelenir, masum parametreler aynen kalır', () => {
+    const { requestQuery } = redactNetworkDetails({
+      bodyCapture: { request: 'empty', response: 'empty' },
+      requestQuery: new URLSearchParams([['access_token', 'sentetik-erisim'], ['eposta', 'a@example.test'], ['order', '12345678901'], ['tokenCount', '3']]).toString(),
+    });
+    expect(requestQuery).not.toMatch(/sentetik-erisim|example\.test/);
+    expect(new URLSearchParams(requestQuery).get('order')).toBe('12345678901');
+    expect(new URLSearchParams(requestQuery).get('tokenCount')).toBe('3');
+  });
+
   it('yeni ekip kuralı boyutu artırınca paket geçerli kalır ve küçük ayrıntılar korunur', () => {
     const bundle: EvidenceBundle = {
       ...bundleWithUrl('https://shop.example.test'),
@@ -43,7 +53,7 @@ describe('Canlı ağ ayrıntılarının maskelemesi', () => {
         id: 'req1', timestamp: '2026-12-09T11:20:07.000Z', method: 'GET', status: 200, url: 'https://shop.example.test/orders',
         bodyCapture: { request: 'empty', response: 'captured' },
         responseHeaders: { 'x-large': 'R5.'.repeat(120), 'x-request-id': 'test-id-42' },
-        responseBody: 'R5.'.repeat(2400),
+        responseBody: 'R5.'.repeat(12_000),
       }],
     };
     expect(EvidenceBundleSchema.safeParse(bundle).success).toBe(true);

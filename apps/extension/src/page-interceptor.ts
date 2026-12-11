@@ -4,20 +4,14 @@
  * Neden MAIN world?
  * - Chrome'un sayfa üstünde çıkardığı rahatsız edici "started debugging this browser"
  *   uyarı bandını (chrome.debugger) tetiklemeden konsol hatalarını ve fetch/XHR isteklerini yakalar.
- * - Başarılı çağrıların özeti, ayrıntılı ağ kaydı açıldığında maskeli başlık ve gövdeleri aktarılır.
+ * - Her isteğin başlık ve gövdeleri sayfadan çıkmadan maskelenir.
  */
 
 import {
-  CAPTURED_BODY_LIMIT_CHARS,
   absoluteUrl,
   formatConsoleArgs,
-  inspectResponseBodyForErrors,
   isAbortError,
-  pickCorrelationHeaders,
-  readResponsePrefix,
-  readXhrBody,
   responseHasGraphQlErrors,
-  serializeRequestBody,
   shouldInspectForGraphQl,
   stackFromArgs,
   stackFromError,
@@ -26,16 +20,15 @@ import { networkRequestAddress, type NetworkRequest } from '@qa-copilot/core';
 import { PAGE_BRIDGE_EVENT, type PageBridgeEvent } from './messages.js';
 import {
   UNAVAILABLE_BODY, captureBodyText, captureRequestBody, captureXhrResponse, collectNetworkDetails, collectNetworkHeaders,
-  isInCaptureScope, readNetworkText, setNetworkHeader, type NetworkCaptureScope, type NetworkDetails,
+  readNetworkText, setNetworkHeader, type NetworkDetails,
 } from './network-details.js';
 
 (() => {
   const win = window as unknown as Record<string, unknown>;
-  if (win.__qaCopilotPageInstalled) return;
-  win.__qaCopilotPageInstalled = true;
+  // Ad sürümlüdür: eklenti güncellenince açık sekmede kalan eski yakalayıcı susar, yenisi onun üstüne kurulur
+  if (win.__qaCopilotPageV2) return;
+  win.__qaCopilotPageV2 = true;
 
-  const SENSITIVE_HEADER_RE = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-csrf-token)$/i;
-  const MAX_BODY_CHARS = CAPTURED_BODY_LIMIT_CHARS;
   const GRAPHQL_INSPECT_BYTES = 512_000;
 
   function nowTime(): string {
@@ -46,8 +39,9 @@ import {
   const BridgeEvent = CustomEvent;
   const dispatch = EventTarget.prototype.dispatchEvent;
   const stringify = JSON.stringify;
-  /** Kayıt açıkken arka planın yazdığı oturum işareti; kayıt bitince false olur ve yakalayıcı susar. */
-  const active = () => Boolean(win.__qaCopilotCaptureActive);
+  /** Kayıt açıkken arka planın yazdığı oturum kimliği; kayıt bitince false olur ve yakalayıcı susar. */
+  const captureToken = () => (win.__qaCopilotCapture || undefined) as string | undefined;
+  const active = () => captureToken() !== undefined;
   let posting = false;
 
   function postToContent(kind: PageBridgeEvent['kind'], payload: unknown, captureId?: string) {
@@ -66,65 +60,37 @@ import {
 
   type RequestSummary = Pick<NetworkRequest, 'url' | 'method' | 'status' | 'durationMs' | 'timestamp'>;
 
-  function postCompletedRequest(request: RequestSummary) {
-    const url = networkRequestAddress(request.url);
-    if (!url || request.status < 200 || request.status >= 400) {
-      postToContent('NOISE_FILTERED', 1);
-      return;
-    }
-    postToContent('NETWORK_REQUEST', {
-      ...request,
-      url,
-    });
-  }
-
-  function networkScope(): NetworkCaptureScope | undefined {
-    return win.__qaCopilotNetworkScope as NetworkCaptureScope | undefined;
-  }
-
-  function publishDetailedRequest(scope: NetworkCaptureScope, request: RequestSummary, details: NetworkDetails, errorText?: string) {
+  function publishRequest(token: string, request: RequestSummary, details: NetworkDetails, errorText?: string) {
     // Kaydı durdururken veya aynı sekmede yeni oturum açarken eski yanıtı düşür.
-    if (networkScope()?.id !== scope.id) return;
-    const url = networkRequestAddress(request.url);
-    if (!url) return;
+    if (captureToken() !== token) return;
     if (request.status === 0 || request.status >= 400 || errorText) {
       postToContent('NETWORK_ERROR', {
-        ...request, ...details, url, id: `net-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ...request, ...details, id: `net-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         ...(errorText ? { errorText } : {}),
-      }, scope.id);
-    } else if (request.status >= 200 && request.status < 400) {
-      postToContent('NETWORK_REQUEST', { ...request, ...details, url }, scope.id);
+      }, token);
+      return;
     }
+    const url = networkRequestAddress(request.url);
+    if (url && request.status >= 200) postToContent('NETWORK_REQUEST', { ...request, ...details, url }, token);
+    else postToContent('NOISE_FILTERED', 1);
   }
 
-  function readDetailedFetchResponse(scope: NetworkCaptureScope, response: Response, request: RequestSummary,
+  function captureFetchResponse(token: string, response: Response, request: RequestSummary,
     headers: Record<string, string>, body: Promise<ReturnType<typeof captureRequestBody>>) {
-    const accessible = isInCaptureScope(response.url || request.url, scope);
-    const inspectGraphQl = accessible && response.status < 400
+    const inspectGraphQl = response.status < 400
       && shouldInspectForGraphQl(request.method, request.url, response.headers.get('content-type') ?? '');
     // Kopya fetch çağrısının döndüğü aynı turda alınır. Asıl yanıt sayfaya hemen döner.
-    const captured = accessible ? readNetworkText(response, inspectGraphQl ? 512_000 : undefined) : Promise.resolve(UNAVAILABLE_BODY);
+    const captured = readNetworkText(response, {
+      maxBytes: inspectGraphQl ? GRAPHQL_INSPECT_BYTES : undefined, keepStart: response.status >= 400,
+    });
     void Promise.all([body, captured]).then(([requestBody, responseBody]) => {
       const gqlError = inspectGraphQl && responseHasGraphQlErrors(responseBody.text ?? '');
-      const bounded = responseBody.text !== undefined ? captureBodyText(responseBody.text, undefined, responseBody.form) : responseBody;
-      publishDetailedRequest(scope, request, collectNetworkDetails(
-        headers, requestBody, accessible ? collectNetworkHeaders(response.headers) : {}, bounded,
+      const bounded = responseBody.state === 'captured' && responseBody.text !== undefined
+        ? captureBodyText(responseBody.text, { keepStart: gqlError }, responseBody.form) : responseBody;
+      publishRequest(token, request, collectNetworkDetails(
+        request.url, headers, requestBody, collectNetworkHeaders(response.headers), bounded,
       ), gqlError ? 'GraphQL errors' : undefined);
-    }).catch(() => postCompletedRequest(request));
-  }
-
-  function sanitizeHeaders(input?: HeadersInit): Record<string, string> | undefined {
-    if (!input) return undefined;
-    const out: Record<string, string> = {};
-    try {
-      const headers = new Headers(input);
-      headers.forEach((value, key) => {
-        out[key] = SENSITIVE_HEADER_RE.test(key) ? '[REDACTED:HEADER_CAPTURED]' : value.slice(0, 200);
-      });
-    } catch {
-      return undefined;
-    }
-    return Object.keys(out).length > 0 ? out : undefined;
+    }).catch(() => undefined);
   }
 
   const formatArgs = (args: unknown[]) => formatConsoleArgs(args, 600);
@@ -182,7 +148,8 @@ import {
   // 3. fetch sarmalayıcı
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    if (!active()) return origFetch(input, init);
+    const token = captureToken();
+    if (!token) return origFetch(input, init);
     const started = performance.now();
     const timestamp = nowTime();
     const url = absoluteUrl(
@@ -190,109 +157,30 @@ import {
       window.location.href,
     );
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
-    const scope = networkScope();
-    const detailed = scope && isInCaptureScope(url, scope) ? scope : undefined;
-    const inputHeaders = init?.headers ?? (input instanceof Request ? input.headers : undefined);
-    const detailedHeaders = detailed ? collectNetworkHeaders(inputHeaders) : {};
-    const detailedBody = detailed
-      ? init?.body == null && input instanceof Request
-        ? readNetworkText(input)
-        : Promise.resolve(captureRequestBody(init?.body, detailedHeaders['content-type']))
-      : undefined;
-    // Kapsam dışı çağrı ayrıntılı kayda girmez; hata kanıtı ayrıntılı mod kapalıyken olduğu gibi alınır.
-    const requestHeaders = !detailed ? sanitizeHeaders(inputHeaders) : undefined;
-    const requestBody = detailed ? undefined
-      : init?.body == null && input instanceof Request
-        ? readNetworkText(input).then(({ text }) => text?.slice(0, MAX_BODY_CHARS), () => undefined)
-        : Promise.resolve(serializeRequestBody(init?.body, MAX_BODY_CHARS));
+    const headers = collectNetworkHeaders(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    const requestBody = init?.body == null && input instanceof Request
+      ? readNetworkText(input)
+      : Promise.resolve(captureRequestBody(init?.body, headers['content-type']));
+    const summary = (status: number): RequestSummary => (
+      { url, method, status, durationMs: Math.round(performance.now() - started), timestamp });
 
+    let response: Response;
     try {
-      const response = await origFetch(input, init);
-      const durationMs = Math.round(performance.now() - started);
-      // Tarayıcının sonucu gizlediği yanıt (no-cors, elle izlenen yönlendirme) hata sayılmaz
-      const hidden = response.type === 'opaque' || response.type === 'opaqueredirect';
-      if (detailed && detailedBody && !hidden) {
-        readDetailedFetchResponse(detailed, response, { url, method, status: response.status, durationMs, timestamp }, detailedHeaders, detailedBody);
-        return response;
-      }
-
-      const isHttpError = response.status >= 400;
-      const contentType = response.headers.get('content-type') ?? '';
-      const shouldReadBody = isHttpError || shouldInspectForGraphQl(method, url, contentType);
-
-      if (shouldReadBody) {
-        // Klonu senkron al ve yanıtı host uygulamaya HEMEN döndür (streaming/POST blokajı yok)
-        let cloned: Response | null = null;
-        try {
-          cloned = response.clone();
-        } catch {
-          cloned = null;
-        }
-
-        void (async () => {
-          let isError = isHttpError;
-          let responseBody: string | undefined;
-          if (cloned) {
-            try {
-              // Kopya sınırlı okunur: dev bir hata sayfası sayfa belleğinde ikinci kez tutulmaz. Kesilen GraphQL
-              // yanıtı ayrıştırılamaz, hata sayılmaz (inspectResponseBodyForErrors da 512 KB üstünü incelemez).
-              const prefix = await readResponsePrefix(cloned, isHttpError ? MAX_BODY_CHARS * 4 : GRAPHQL_INSPECT_BYTES);
-              if (isHttpError || !prefix.truncated) {
-                const inspected = inspectResponseBodyForErrors(prefix.text, isHttpError, MAX_BODY_CHARS);
-                isError = inspected.isError;
-                responseBody = inspected.responseBody;
-              }
-            } catch {
-              // Gövde okunamazsa yalnızca durum koduyla devam et
-            }
-          }
-
-          if (isError) {
-            postToContent('NETWORK_ERROR', {
-              id: `net-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-              timestamp,
-              method,
-              url,
-              status: response.status,
-              durationMs,
-              ...(isHttpError ? {} : { errorText: 'GraphQL errors' }),
-              requestHeaders,
-              requestBody: await requestBody,
-              responseBody,
-              // Yalnızca izin listesindeki izleme kimlikleri; çapraz kaynaklı yanıtta tarayıcı gizlerse boş kalır
-              responseHeaders: pickCorrelationHeaders((name) => response.headers.get(name)),
-            });
-          } else {
-            postCompletedRequest({ method, url, status: response.status, durationMs, timestamp });
-          }
-        })();
-      } else {
-        postCompletedRequest({ method, url, status: response.status, durationMs, timestamp });
-      }
-
-      return response;
+      response = await origFetch(input, init);
     } catch (err) {
       // İptal edilen istek (AbortController, SPA rota değişimi, typeahead) hata değildir
-      if (isAbortError(err)) throw err;
-      const durationMs = Math.round(performance.now() - started);
-      if (detailed && detailedBody) {
-        void detailedBody.then((body) => publishDetailedRequest(detailed, { url, method, status: 0, durationMs, timestamp },
-          collectNetworkDetails(detailedHeaders, body, {}, UNAVAILABLE_BODY), 'Ağ isteği tamamlanamadı')).catch(() => {});
-        throw err;
+      if (!isAbortError(err)) {
+        const request = summary(0);
+        void requestBody.then((body) => publishRequest(token, request,
+          collectNetworkDetails(url, headers, body, {}, UNAVAILABLE_BODY),
+          err instanceof Error && err.message ? err.message : 'Network error')).catch(() => undefined);
       }
-      void requestBody?.then((body) => postToContent('NETWORK_ERROR', {
-        id: `net-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        timestamp,
-        method,
-        url,
-        status: 0,
-        durationMs,
-        requestHeaders,
-        requestBody: body,
-        errorText: err instanceof Error ? err.message : 'Network error',
-      }));
       throw err;
     }
+    // Tarayıcının sonucu gizlediği yanıt (no-cors, elle izlenen yönlendirme) hata sayılmaz
+    if (response.type === 'opaque' || response.type === 'opaqueredirect') postToContent('NOISE_FILTERED', 1);
+    else captureFetchResponse(token, response, summary(response.status), headers, requestBody);
+    return response;
   };
 
   // 4. XMLHttpRequest sarmalayıcı
@@ -300,9 +188,8 @@ import {
   const origSend = XMLHttpRequest.prototype.send;
   const origSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
   const xhrRequests = new WeakMap<XMLHttpRequest, {
-    method: string; url: string; cleanup?: () => void; headers?: Record<string, string>; headerCaptureId?: string;
+    method: string; url: string; cleanup?: () => void; headers?: Record<string, string>; headerToken?: string;
   }>();
-  const BASIC_CAPTURE = 'basic';
   const completionEvents = ['load', 'error', 'timeout', 'abort'] as const;
 
   XMLHttpRequest.prototype.open = function (
@@ -336,25 +223,23 @@ import {
     // Tarayıcı ByteString dönüşümünü yapar. Gözlem için sayfanın değerlerini yeniden dönüştürme.
     if (typeof name !== 'string' || typeof value !== 'string') return;
     const request = xhrRequests.get(this);
-    if (!request || !active()) return;
-    const scope = networkScope();
-    // Ayrıntı kapsamı dışındaki başlıklar yalnız hata kanıtına girer; kapsamdaki çağrıyla karışmaz
-    const captureId = scope && isInCaptureScope(request.url, scope) ? scope.id : BASIC_CAPTURE;
-    if (request.headerCaptureId !== captureId) {
+    const token = captureToken();
+    if (!request || !token) return;
+    if (request.headerToken !== token) {
       request.headers = Object.create(null) as Record<string, string>;
-      request.headerCaptureId = captureId;
+      request.headerToken = token;
     }
     if (request.headers) setNetworkHeader(request.headers, name, value, true);
   };
 
   XMLHttpRequest.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
     const meta = xhrRequests.get(this);
-    if (!meta || meta.cleanup || !active()) return origSend.call(this, body);
+    const token = captureToken();
+    if (!meta || meta.cleanup || !token) return origSend.call(this, body);
     const started = performance.now();
     const timestamp = nowTime();
-    const scope = networkScope();
-    const detailed = scope && isInCaptureScope(meta.url, scope) ? scope : undefined;
-    const requestBody = detailed ? captureRequestBody(body, meta.headerCaptureId === detailed.id ? meta.headers?.['content-type'] : undefined) : undefined;
+    const headers = (meta.headerToken === token && meta.headers) || {};
+    const requestBody = captureRequestBody(body, headers['content-type']);
 
     const cleanup = () => {
       for (const type of completionEvents) this.removeEventListener(type, onCompletion, true);
@@ -366,38 +251,18 @@ import {
       try {
         const status = this.status;
         const durationMs = Math.round(performance.now() - started);
-        if (detailed && requestBody) {
-          const responseHeaders: Record<string, string> = Object.create(null) as Record<string, string>;
-          const accessible = Boolean(this.responseURL && isInCaptureScope(this.responseURL, detailed));
-          if (accessible) {
-            for (const line of this.getAllResponseHeaders().split(/\r?\n/)) {
-              const colon = line.indexOf(':');
-              if (colon > 0) setNetworkHeader(responseHeaders, line.slice(0, colon), line.slice(colon + 1).trim());
-            }
-          }
-          const captured = accessible ? captureXhrResponse(this) : UNAVAILABLE_BODY;
-          publishDetailedRequest(detailed, { url: meta.url, method: meta.method, status, durationMs, timestamp }, collectNetworkDetails(
-            meta.headerCaptureId === detailed.id ? meta.headers ?? {} : {}, requestBody, responseHeaders, captured,
-          ), status < 400 && captured.text && shouldInspectForGraphQl(meta.method, meta.url, this.getResponseHeader('content-type') ?? '')
-            && responseHasGraphQlErrors(captured.text) ? 'GraphQL errors' : undefined);
-          return;
+        const responseHeaders: Record<string, string> = Object.create(null) as Record<string, string>;
+        for (const line of this.getAllResponseHeaders().split(/\r?\n/)) {
+          const colon = line.indexOf(':');
+          if (colon > 0) setNetworkHeader(responseHeaders, line.slice(0, colon), line.slice(colon + 1).trim());
         }
-        if (status === 0 || status >= 400) {
-          postToContent('NETWORK_ERROR', {
-            id: `xhr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            timestamp,
-            method: meta.method,
-            url: meta.url,
-            status,
-            durationMs,
-            ...(meta.headerCaptureId === BASIC_CAPTURE && meta.headers ? { requestHeaders: { ...meta.headers } } : {}),
-            requestBody: serializeRequestBody(body, MAX_BODY_CHARS),
-            responseBody: readXhrBody(this, MAX_BODY_CHARS),
-            responseHeaders: pickCorrelationHeaders((name) => this.getResponseHeader(name)),
-          });
-        } else {
-          postCompletedRequest({ method: meta.method, url: meta.url, status, durationMs, timestamp });
-        }
+        const captured = captureXhrResponse(this);
+        const gqlError = status < 400 && captured.text
+          && shouldInspectForGraphQl(meta.method, meta.url, this.getResponseHeader('content-type') ?? '')
+          && responseHasGraphQlErrors(captured.text);
+        publishRequest(token, { url: meta.url, method: meta.method, status, durationMs, timestamp },
+          collectNetworkDetails(meta.url, headers, requestBody, responseHeaders, captured),
+          gqlError ? 'GraphQL errors' : undefined);
       } catch {
         // yakalama hatası sayfayı etkilemez
       }

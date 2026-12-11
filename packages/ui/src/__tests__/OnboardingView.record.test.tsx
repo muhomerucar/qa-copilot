@@ -22,8 +22,6 @@ function props(over: Partial<OnboardingViewProps> = {}): OnboardingViewProps {
     onCaptureBug: vi.fn(),
     onStopLive: vi.fn(),
     onStartLive: vi.fn(),
-    networkDetails: false,
-    onNetworkDetailsChange: vi.fn(),
     isDragOver: false,
     onDragOverChange: vi.fn(),
     onFilesDropped: vi.fn(),
@@ -39,7 +37,7 @@ describe('Kaydı başlat düğmesi (eklenti ilk açılış)', () => {
     render(<OnboardingView {...props()} />);
     const btn = screen.getByRole('button', { name: 'Kaydı başlat' });
     expect(btn).toHaveClass('qc-btn-primary', 'qc-rec-btn');
-    expect(btn).toHaveAccessibleDescription('Bu sekmedeki adımlar, ağ ve konsol hataları kayda alınır.');
+    expect(btn).toHaveAccessibleDescription('Bu sekmedeki adımlar, ağ istekleri ve hatalar maskelenerek kaydedilir.');
     // Kayıt işareti CSS ile çizilir (halka + nokta): hover/davet hareketi ona bağlıdır, ekran okuyucudan gizlidir
     const mark = btn.querySelector('.qc-rec-mark');
     expect(mark).not.toBeNull();
@@ -79,24 +77,11 @@ describe('Kayıt sürerken başka kanıt açılmaz', () => {
   });
 });
 
-describe('Ağ ayrıntılarını kaydet (son seçim hatırlanır)', () => {
-  const inspector = <div>canlı ağ</div>;
-
-  it('kutu tercihten gelir; işaretlemek tercihi değiştirir, kayıt başlatmak seçimi sıfırlamaz', async () => {
-    const user = userEvent.setup();
-    const p = props({ networkInspector: inspector, networkDetails: true });
-    render(<OnboardingView {...p} />);
-    const box = screen.getByRole('checkbox', { name: 'Ağ ayrıntılarını kaydet' });
-    expect(box).toBeChecked();
-    await user.click(screen.getByRole('button', { name: 'Kaydı başlat' }));
-    expect(p.onStartLive).toHaveBeenCalledWith(true);
-    expect(p.onNetworkDetailsChange).not.toHaveBeenCalled();
-    await user.click(box);
-    expect(p.onNetworkDetailsChange).toHaveBeenCalledWith(false);
-  });
-
-  it('ilk açılışta (tercih yok) kapalı gelir: başlık ve gövde kaydı açık onay ister', () => {
-    render(<OnboardingView {...props({ networkInspector: inspector })} />);
-    expect(screen.getByRole('checkbox', { name: 'Ağ ayrıntılarını kaydet' })).not.toBeChecked();
+describe('Ağ kaydı ayar gerektirmez', () => {
+  it('kayıttan önce işaretlenecek kutu yoktur; kayıt sürerken çağrı listesi panelde gelir', () => {
+    const { rerender } = render(<OnboardingView {...props({ networkInspector: <div>canlı ağ</div> })} />);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    rerender(<OnboardingView {...props({ networkInspector: <div>canlı ağ</div>, liveSession: live })} />);
+    expect(screen.getByText('canlı ağ')).toBeInTheDocument();
   });
 });

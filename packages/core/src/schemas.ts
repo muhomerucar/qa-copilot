@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { PerformanceEvidenceSchema, PerformanceThresholdsSchema } from './performance.js';
 import { FindingCategorySchema, JiraTeamConfigSchema } from './jira-schemas.js';
 import {
-  MAX_LIVE_NETWORK_REQUESTS, MAX_NETWORK_DETAIL_BODY_BYTES, MAX_NETWORK_DETAIL_HEADERS,
+  MAX_LIVE_NETWORK_REQUESTS, MAX_NETWORK_DETAIL_BODY_BYTES, MAX_NETWORK_DETAIL_HEADERS, MAX_NETWORK_DETAIL_QUERY_CHARS,
   MAX_NETWORK_DETAIL_HEADER_VALUE_CHARS, MAX_NETWORK_REQUEST_URL_CHARS, MAX_NETWORK_RESPONSE_PREVIEW_CHARS,
 } from './network-request.js';
 
@@ -49,6 +49,7 @@ export const NetworkErrorSchema = z.object({
   url: z.string().min(1),
   status: z.number().int().min(0).max(599),
   durationMs: z.number().nonnegative().optional(),
+  requestQuery: z.string().max(MAX_NETWORK_DETAIL_QUERY_CHARS).optional(),
   requestHeaders: z.record(z.string(), z.string()).optional(),
   requestBody: z.string().optional(),
   responseHeaders: z.record(z.string(), z.string()).optional(),
@@ -67,6 +68,8 @@ export const NetworkRequestSchema = z.object({
   status: z.number().int().min(200).max(399),
   durationMs: z.number().finite().nonnegative().optional(),
   responsePreview: z.string().max(MAX_NETWORK_RESPONSE_PREVIEW_CHARS).optional(),
+  /** Adresten ayrılan sorgu dizesi (`a=1&b=2`); hassas parametreleri maskelenir. */
+  requestQuery: z.string().max(MAX_NETWORK_DETAIL_QUERY_CHARS).optional(),
   requestHeaders: NetworkDetailHeaderMapSchema.optional(),
   responseHeaders: NetworkDetailHeaderMapSchema.optional(),
   requestBody: z.string().max(MAX_NETWORK_DETAIL_BODY_BYTES).optional(),

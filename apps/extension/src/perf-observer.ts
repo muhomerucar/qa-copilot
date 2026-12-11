@@ -4,7 +4,7 @@
  * - Pasiftir: sayfanın hiçbir işlevini sarmalamaz, olay durdurmaz; tarayıcının kendi ölçümlerini okur.
  * - `buffered: true`: kayıt sayfa yüklendikten sonra başlasa da o sayfanın LCP'si ve yükleme aşamaları okunur.
  * - Sayfa metni ve alan değeri okunmaz. LCP öğesi yalnızca etiket + id / data-testid ile tanımlanır, 6+ hane maskelenir.
- * - Oturum işareti (`__qaCopilotCaptureActive`) yoksa hiçbir şey yayınlamaz: kayıt bitince susar.
+ * - Oturum işareti (`__qaCopilotCapture`) yoksa hiçbir şey yayınlamaz: kayıt bitince susar.
  * - Ham kayma ve etkileşimleri yollar; CLS ve INP arka planda çekirdekteki saf fonksiyonlarla hesaplanır
  *   (çekirdek buraya alınmaz: zod enjekte edilen betiği şişirir).
  */
@@ -23,10 +23,10 @@ interface Report {
 }
 
 (() => {
-  const w = window as unknown as { __qaCopilotPerfObserver?: () => void; __qaCopilotCaptureActive?: unknown };
+  const w = window as unknown as { __qaCopilotPerfV2?: () => void; __qaCopilotCapture?: unknown };
   // Aynı belgeye yeniden enjekte (aynı sekmede yeni kayıt): gözlemci ikinci kez kurulmaz, ölçüm yeni oturuma yeniden yollanır
-  if (typeof w.__qaCopilotPerfObserver === 'function') {
-    w.__qaCopilotPerfObserver();
+  if (typeof w.__qaCopilotPerfV2 === 'function') {
+    w.__qaCopilotPerfV2();
     return;
   }
   if (typeof PerformanceObserver !== 'function') return;
@@ -39,7 +39,7 @@ interface Report {
   const MAX_ENTRIES = 300;
   const FLUSH_MS = 1000;
 
-  const active = () => Boolean(w.__qaCopilotCaptureActive);
+  const active = () => Boolean(w.__qaCopilotCapture);
   const ms = (value: number) => Math.min(600_000, Math.max(0, Math.round(value)));
   const report: Report = {
     pageId: `page-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -124,7 +124,7 @@ interface Report {
     }
   }, { durationThreshold: 40 });
 
-  w.__qaCopilotPerfObserver = schedule;
+  w.__qaCopilotPerfV2 = schedule;
 
   // Sayfadan ayrılırken bekleyen ölçüm hemen yollanır
   doc.addEventListener('visibilitychange', () => {

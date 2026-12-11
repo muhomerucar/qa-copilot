@@ -55,7 +55,7 @@ test('kayıtlı sayfa eklentinin trafiğini görmez, sitenin hataları eklentiye
     await recorded.goto('http://127.0.0.1/kayit');
     await recorded.bringToFront();
     await rpc('START_SESSION');
-    await recorded.waitForFunction(() => Boolean((window as unknown as Record<string, unknown>).__qaCopilotPageInstalled));
+    await recorded.waitForFunction(() => Boolean((window as unknown as Record<string, unknown>).__qaCopilotPageV2));
 
     // Kayıt sürerken: hata ve ağ hatası yakalanır ama sayfanın message kanalına tek ileti düşmez
     await recorded.evaluate(() => { setTimeout(() => console.error('Ödeme ekranı açılamadı'), 0); });
@@ -67,7 +67,7 @@ test('kayıtlı sayfa eklentinin trafiğini görmez, sitenin hataları eklentiye
 
     // Kayıt dışı sekme: hiçbir şey enjekte edilmez, tarayıcının kendi fetch ve console'u kalır
     expect(await other.evaluate(() => ({
-      installed: Boolean((window as unknown as Record<string, unknown>).__qaCopilotPageInstalled),
+      installed: Boolean((window as unknown as Record<string, unknown>).__qaCopilotPageV2),
       fetch: window.fetch.toString().includes('[native code]'),
       console: console.error.toString().includes('[native code]'),
     }))).toEqual({ installed: false, fetch: true, console: true });

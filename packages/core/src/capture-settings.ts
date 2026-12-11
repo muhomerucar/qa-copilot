@@ -2,31 +2,6 @@ import { DEFAULT_IGNORED_DOMAINS, DEFAULT_IGNORED_EXTENSIONS } from './noise-fil
 import { z } from 'zod';
 import { PerformanceThresholdsSchema, type PerformanceThresholds } from './performance.js';
 
-/** Ayrıntısı (başlık ve gövde) kaydedilecek ek servis kökenlerinin üst sayısı. */
-export const MAX_NETWORK_DETAIL_ORIGINS = 20;
-
-/**
- * Adresi ağ ayrıntısı kapsamında kullanılacak kökene çevirir (`https://api.site.com`). Yalnızca http(s);
- * kullanıcı adı/parola taşıyan adres reddedilir. Geçersizse null.
- */
-export function toNetworkDetailOrigin(raw: string): string | null {
-  try {
-    const url = new URL(raw);
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return null;
-    return url.origin;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Testçinin "Bu servisin ayrıntılarını kaydet" ile eklediği kökenler. İzleme listesinden ayrıdır: yalnızca
- * başlık ve gövdesi kaydedilecek servisleri genişletir, hangi çağrıların kayda girdiğini (gürültü filtresi) değiştirmez.
- */
-export const NetworkDetailOriginsSchema = z
-  .array(z.string().max(300).refine((value) => toNetworkDetailOrigin(value) === value, 'Geçersiz servis kökeni.'))
-  .max(MAX_NETWORK_DETAIL_ORIGINS);
-
 /**
  * Takımın `team-config.json` > `capture` ayarlarının çalışma zamanında kullanılan, doğrulanmış hali.
  * Eklenti arka planı (service worker) team-config'e doğrudan erişemez; bu yapı chrome.storage.local'a

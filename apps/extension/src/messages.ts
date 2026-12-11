@@ -18,7 +18,7 @@ import type {
 
 export type ExtensionRequestMessage =
   | { type: 'GET_SESSION_STATE' }
-  | { type: 'START_SESSION'; networkDetails?: boolean | undefined }
+  | { type: 'START_SESSION' }
   | { type: 'STOP_SESSION' }
   | { type: 'DISCARD_SESSION' }
   | { type: 'GET_LIVE_NETWORK'; startedAt: string }
@@ -36,8 +36,8 @@ export type ExtensionRequestMessage =
   | { type: 'RETRY_CAPTURE_INJECTION' }
   | { type: 'PUSH_USER_STEP'; payload: UserStep }
   | { type: 'PUSH_CONSOLE_ERROR'; payload: ConsoleError }
-  | { type: 'PUSH_NETWORK_ERROR'; payload: NetworkError; captureId?: string | undefined }
-  | { type: 'PUSH_NETWORK_REQUEST'; payload: Omit<NetworkRequest, 'id' | 'responsePreview'>; captureId?: string | undefined }
+  | { type: 'PUSH_NETWORK_ERROR'; payload: NetworkError; captureId: string }
+  | { type: 'PUSH_NETWORK_REQUEST'; payload: Omit<NetworkRequest, 'id' | 'responsePreview'>; captureId: string }
   | { type: 'INCREMENT_NOISE'; count: number }
   | { type: 'PUSH_PAGE_VITALS'; payload: PageVitalsReport }
   | { type: 'JIRA_HAS_PAT'; conn?: JiraConnectionSettings | undefined }

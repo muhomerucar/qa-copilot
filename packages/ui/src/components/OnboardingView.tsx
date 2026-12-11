@@ -21,10 +21,7 @@ export interface OnboardingViewProps {
   onCaptureBug: LivePanelProps['onCapture'];
   onStopLive: LivePanelProps['onStop'];
   onDiscardLive?: LivePanelProps['onDiscard'];
-  onStartLive: (networkDetails?: boolean) => void;
-  /** "Ağ ayrıntılarını kaydet" seçimi; tercihlerde saklanır, sonraki kayıtta da aynı gelir. */
-  networkDetails: boolean;
-  onNetworkDetailsChange: (next: boolean) => void;
+  onStartLive: () => void;
   networkInspector?: ReactNode;
   isDragOver: boolean;
   onDragOverChange: (value: boolean) => void;
@@ -49,8 +46,6 @@ export function OnboardingView({
   onStopLive,
   onDiscardLive,
   onStartLive,
-  networkDetails,
-  onNetworkDetailsChange,
   networkInspector,
   isDragOver,
   onDragOverChange,
@@ -104,27 +99,15 @@ export function OnboardingView({
                 aria-describedby="start-live-hint"
                 onClick={() => {
                   setStartedHere(true);
-                  onStartLive(networkDetails);
+                  onStartLive();
                 }}
               >
                 <span className="qc-rec-mark" aria-hidden="true" />
                 Kaydı başlat
               </button>
               <p id="start-live-hint" className="qc-page-sub qc-m-0">
-                Bu sekmedeki adımlar, ağ ve konsol hataları kayda alınır.
+                Bu sekmedeki adımlar, ağ istekleri ve hatalar maskelenerek kaydedilir.
               </p>
-              {networkInspector && (
-                <label className="qc-check-chip">
-                  <input type="checkbox" className="qc-checkbox qc-mt-0" checked={networkDetails}
-                    onChange={(event) => onNetworkDetailsChange(event.currentTarget.checked)} />
-                  <span>Ağ ayrıntılarını kaydet</span>
-                </label>
-              )}
-              {networkInspector && networkDetails && (
-                <p className="qc-row-meta qc-m-0">
-                  {trackedCount ? 'İzlenen servislerin başlıkları ve gövdeleri maskelenir.' : 'Bu sitenin istek ve yanıtları maskelenir.'}
-                </p>
-              )}
             </div>
           ))}
 

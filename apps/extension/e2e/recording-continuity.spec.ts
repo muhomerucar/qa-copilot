@@ -36,11 +36,10 @@ test('boş sekmede başlayan kayıt ağ ayrıntısını sonraki sitede toplar; k
 
     const page = await context.newPage();
     await page.bringToFront();
-    const started = await rpc({ type: 'START_SESSION', networkDetails: true });
+    const started = await rpc({ type: 'START_SESSION' });
     expect(started).toMatchObject({ recording: true });
     await page.goto('http://127.0.0.1/stock');
-    await expect.poll(state).toMatchObject({ networkDetails: true });
-    await expect.poll(() => page.evaluate(() => Boolean((window as Window & { __qaCopilotNetworkScope?: unknown }).__qaCopilotNetworkScope))).toBe(true);
+    await expect.poll(() => page.evaluate(() => Boolean((window as Window & { __qaCopilotCapture?: unknown }).__qaCopilotCapture))).toBe(true);
     await page.evaluate(() => fetch('/api/stock').then((res) => res.text()));
     await expect.poll(async () => (await state()).networkRequestsCount).toBe(1);
     const live = await rpc({ type: 'GET_LIVE_NETWORK', startedAt: started.startedAt });
@@ -52,7 +51,7 @@ test('boş sekmede başlayan kayıt ağ ayrıntısını sonraki sitede toplar; k
     await expect(panel.getByText('Kayıt açık', { exact: true })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Örnek vakayla dene' })).toHaveCount(0);
     await rpc({ type: 'CLEAR_PENDING_BUNDLE' });
-    expect(await state()).toMatchObject({ recording: true, networkDetails: true, networkRequestsCount: 1 });
+    expect(await state()).toMatchObject({ recording: true, networkRequestsCount: 1 });
 
     await panel.getByRole('button', { name: 'Kaydı durdur' }).click();
     await expect(panel.getByRole('button', { name: 'Ağ isteklerini incele' })).toBeVisible();
@@ -61,7 +60,7 @@ test('boş sekmede başlayan kayıt ağ ayrıntısını sonraki sitede toplar; k
     await panel.getByRole('button', { name: 'Yeni kayıt' }).click();
     await panel.getByRole('button', { name: 'Sil ve yeni kayıt' }).click();
     await page.bringToFront();
-    await rpc({ type: 'START_SESSION', networkDetails: true });
+    await rpc({ type: 'START_SESSION' });
     await page.evaluate(() => fetch('/api/stock').then((res) => res.text()));
     await expect.poll(async () => (await state()).networkRequestsCount).toBe(1);
     await panel.bringToFront();
@@ -72,7 +71,7 @@ test('boş sekmede başlayan kayıt ağ ayrıntısını sonraki sitede toplar; k
     expect(await state()).toMatchObject({ recording: false, stepsCount: 0, errorsCount: 0, screenshotsCount: 0 });
     expect((await state()).networkRequestsCount).toBeUndefined();
     expect(await rpc({ type: 'GET_PENDING_BUNDLE' })).toBeNull();
-    await expect.poll(() => page.evaluate(() => Boolean((window as Window & { __qaCopilotNetworkScope?: unknown }).__qaCopilotNetworkScope))).toBe(false);
+    await expect.poll(() => page.evaluate(() => Boolean((window as Window & { __qaCopilotCapture?: unknown }).__qaCopilotCapture))).toBe(false);
   } finally {
     await context?.close();
     rmSync(directory, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, CircleHelp, Download, Upload, X } from 'lucide-react';
+import { ArrowLeft, CircleHelp, Download, Upload } from 'lucide-react';
 import { TeamConfigSchema, type HostCount, type TeamConfig } from '@qa-copilot/core';
 import { EXECUTION_COMMENT_FIELDS, type JiraUserIdentity } from '@qa-copilot/jira-kit';
 import { LLM_KEY_REQUIRED_CODE, PROVIDER_PRESETS, type LlmProviderId } from '@qa-copilot/llm-adapters';
@@ -31,9 +31,6 @@ export interface SettingsViewProps {
   onChangeTrackedEnabled?: (next: boolean) => void;
   /** Canlı kayıtta hata veren servisler (izle önerisi). */
   observedHosts?: HostCount[] | undefined;
-  /** Ağ isteklerinden tek tıkla eklenen, ayrıntısı kaydedilen servisler; boşsa bölüm gizlenir. */
-  detailOrigins?: string[] | undefined;
-  onRemoveDetailOrigin?: ((origin: string) => void) | undefined;
   jiraUser?: JiraUserIdentity | null | undefined;
   onJiraUserChange?: ((user: JiraUserIdentity | null) => void) | undefined;
 }
@@ -105,8 +102,6 @@ export function SettingsView({
   trackedEnabled = false,
   onChangeTrackedEnabled,
   observedHosts,
-  detailOrigins = [],
-  onRemoveDetailOrigin,
   jiraUser,
   onJiraUserChange,
 }: SettingsViewProps) {
@@ -495,24 +490,6 @@ export function SettingsView({
           observedHosts={observedHosts}
           isExtension={bridge.mode === 'extension'}
         />
-      )}
-
-      {onRemoveDetailOrigin && detailOrigins.length > 0 && (
-        <div className="qc-card qc-card-pad">
-          <h3 className="qc-row-title qc-m-0">Ayrıntısı kaydedilen servisler</h3>
-          <p className="qc-row-meta qc-m-0">Bu servislerin başlık ve gövdeleri maskelenerek kaydedilir.</p>
-          <ul className="qc-tracked-list" aria-label="Ayrıntısı kaydedilen servisler">
-            {detailOrigins.map((origin) => (
-              <li key={origin} className="qc-tracked-item">
-                <span className="qc-mono qc-tracked-name">{origin}</span>
-                <button type="button" className="qc-icon-btn" aria-label={`${origin} servisini listeden kaldır`}
-                  onClick={() => onRemoveDetailOrigin(origin)}>
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
     </>
   );

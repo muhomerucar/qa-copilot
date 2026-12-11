@@ -36,7 +36,7 @@ const JiraDataCenterConnectionSchema = JiraConnectionSettingsSchema.extend({ tar
 
 export const PANEL_MESSAGE_SCHEMAS = {
   GET_SESSION_STATE: bare('GET_SESSION_STATE'),
-  START_SESSION: z.object({ type: z.literal('START_SESSION'), networkDetails: z.boolean().optional() }).strict(),
+  START_SESSION: z.object({ type: z.literal('START_SESSION') }).strict(),
   STOP_SESSION: bare('STOP_SESSION'),
   DISCARD_SESSION: bare('DISCARD_SESSION'),
   GET_LIVE_NETWORK: z.object({ type: z.literal('GET_LIVE_NETWORK'), startedAt: z.string().datetime() }).strict(),

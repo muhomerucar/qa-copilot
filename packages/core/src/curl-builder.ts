@@ -1,6 +1,6 @@
 import type { NetworkError } from './schemas.js';
 
-/** Sayfa yakalayıcının istek/yanıt gövdesi için sakladığı en çok karakter; bu uzunluktaki gövde kısaltılmış olabilir. */
+/** Sınırı aşan hata gövdesinden saklanan ve AI istemine giren kesitin uzunluğu. */
 export const CAPTURED_BODY_LIMIT_CHARS = 2000;
 
 /** curl'ün kendisinin belirlediği başlıklar: komuta yazılmaz. */
@@ -20,7 +20,7 @@ function shellQuote(value: string): string {
  * Dönen metin `parseCurl` ile geri okunabilir.
  */
 export function buildCurl(
-  item: Pick<NetworkError, 'method' | 'url' | 'requestHeaders' | 'requestBody'>,
+  item: Pick<NetworkError, 'method' | 'url' | 'requestHeaders' | 'requestBody' | 'bodyCapture'>,
 ): string {
   const method = item.method.trim().toUpperCase() || 'GET';
   const notes: string[] = [];
@@ -43,7 +43,7 @@ export function buildCurl(
 
   if (body !== undefined && body.length > 0) {
     if (body.includes('[REDACTED:')) masked = true;
-    if (body.length >= CAPTURED_BODY_LIMIT_CHARS) {
+    if (body.length >= CAPTURED_BODY_LIMIT_CHARS && item.bodyCapture?.request !== 'captured') {
       notes.push('İstek gövdesi yakalama sınırında kısaltılmış olabilir.');
     }
     parts.push(`--data-raw ${shellQuote(body)}`);

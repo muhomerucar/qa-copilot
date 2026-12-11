@@ -2,7 +2,6 @@ import {
   EvidenceFileSchema,
   EvidenceBundleSchema,
   LiveNetworkSnapshotSchema,
-  NetworkDetailOriginsSchema,
   PendingFindingSchema,
   TeamConfigSchema,
   resolveCaptureSettings,
@@ -15,7 +14,6 @@ import {
 } from '@qa-copilot/core';
 import {
   CAPTURE_SETTINGS_KEY,
-  NETWORK_DETAIL_ORIGINS_KEY,
   SCREENSHOT_PERMISSION_ORIGINS,
   shouldRequestHostPermission,
   toChromeOriginPattern,
@@ -554,12 +552,10 @@ export function createExtensionHostBridge(): HostBridge {
       }
     },
 
-    async startSession(options?: { networkDetails: boolean }): Promise<LiveSessionSnapshot> {
+    async startSession(): Promise<LiveSessionSnapshot> {
       await ensureHostPermission();
       try {
-        const res = await sendRuntimeMessage<LiveSessionSnapshot>({
-          type: 'START_SESSION', ...(options?.networkDetails ? { networkDetails: true } : {}),
-        });
+        const res = await sendRuntimeMessage<LiveSessionSnapshot>({ type: 'START_SESSION' });
         return res ?? { ...EMPTY_SNAPSHOT, recording: true };
       } catch {
         return EMPTY_SNAPSHOT;
@@ -590,19 +586,6 @@ export function createExtensionHostBridge(): HostBridge {
     async setLiveNetworkRequestIncluded(startedAt: string, id: string, included: boolean): Promise<boolean> {
       const res = await sendRuntimeMessage<boolean>({ type: 'SET_LIVE_NETWORK_REQUEST_INCLUDED', startedAt, id, included });
       return res === true;
-    },
-
-    async getNetworkDetailOrigins(): Promise<string[]> {
-      const stored = await chrome.storage.local.get(NETWORK_DETAIL_ORIGINS_KEY);
-      const parsed = NetworkDetailOriginsSchema.safeParse(stored[NETWORK_DETAIL_ORIGINS_KEY]);
-      return parsed.success ? parsed.data : [];
-    },
-
-    // Arka plan değişikliği dinler: kayıt sürüyorsa kapsam hemen güncellenir (background `applyNetworkDetailOrigins`)
-    async setNetworkDetailOrigins(origins: string[]): Promise<string[]> {
-      const next = NetworkDetailOriginsSchema.parse([...new Set(origins)]);
-      await chrome.storage.local.set({ [NETWORK_DETAIL_ORIGINS_KEY]: next });
-      return next;
     },
 
     async focusRecordedTab(): Promise<void> {

@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { LiveNetworkSnapshot } from '@qa-copilot/core';
 import type { HostBridge, LiveSessionSnapshot } from '../host-bridge.js';
 import { formatEvidenceTime } from '../timeline.js';
-import { MissingNetworkDetails, type NetworkDetailOriginsControl } from './MissingNetworkDetails.js';
 import { NetworkRequestDetails } from './NetworkRequestDetails.js';
 import { matchesRequest, RequestFilter } from './NetworkRequestList.js';
 
-export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
-  bridge: HostBridge; session: LiveSessionSnapshot; detailOrigins?: NetworkDetailOriginsControl | undefined;
-}) {
-  const [open, setOpen] = useState(false);
+/** Kayıt sürerken çağrı listesi; satıra tıklayınca başlıklar ve gövdeler açılır (geliştirici araçları gerekmez). */
+export function LiveNetworkInspector({ bridge, session }: { bridge: HostBridge; session: LiveSessionSnapshot }) {
+  const [open, setOpen] = useState(true);
   const [snapshot, setSnapshot] = useState<LiveNetworkSnapshot | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [pending, setPending] = useState<{ id: string; included: boolean } | null>(null);
@@ -43,7 +41,7 @@ export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
       }
     }
     void refresh();
-    const interval = window.setInterval(() => void refresh(), 500);
+    const interval = window.setInterval(() => void refresh(), 1000);
     return () => { mounted = false; window.clearInterval(interval); };
   }, [bridge, open, session.startedAt]);
 
@@ -109,17 +107,15 @@ export function LiveNetworkInspector({ bridge, session, detailOrigins }: {
                       <button type="button" className="qc-inspector-toggle" aria-expanded={showDetail}
                         onClick={() => setExpandedId(showDetail ? null : entry.id)}>
                         <code className="qc-inspector-path qc-mono">{name}</code>
-                        <span className={isError ? 'qc-inspector-meta is-error' : 'qc-inspector-meta'}>{status}</span>
+                        <span className={isError ? 'qc-inspector-meta is-error' : 'qc-inspector-meta'}>
+                          {status}{entry.durationMs !== undefined ? `, ${Math.round(entry.durationMs)} ms` : ''}
+                        </span>
                       </button>
                       {showDetail && (
                         <div className="qc-inspector-drawer">
-                          <div className="qc-row-meta">
-                            {formatEvidenceTime(entry.timestamp)}{entry.durationMs !== undefined ? `, ${Math.round(entry.durationMs)} ms` : ''}
-                          </div>
+                          <div className="qc-row-meta">{formatEvidenceTime(entry.timestamp)}</div>
                           {errorText && <div className="qc-row-meta">{errorText}</div>}
-                          {entry.bodyCapture || isError ? <NetworkRequestDetails entry={entry} /> : (
-                            <MissingNetworkDetails url={entry.url} live={session.networkDetails === true} control={detailOrigins} />
-                          )}
+                          <NetworkRequestDetails entry={entry} />
                           {!isError && bridge.setLiveNetworkRequestIncluded && (
                             <label className="qc-request-option">
                               <input type="checkbox" className="qc-checkbox" checked={pending?.id === entry.id ? pending.included : selected.has(entry.id)}

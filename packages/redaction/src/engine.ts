@@ -5,6 +5,7 @@ import {
   MAX_NETWORK_DETAIL_BODY_BYTES,
   MAX_NETWORK_DETAIL_HEADERS,
   MAX_NETWORK_DETAIL_HEADER_VALUE_CHARS,
+  MAX_NETWORK_DETAIL_QUERY_CHARS,
   MAX_NETWORK_REQUEST_URL_CHARS,
   MAX_NETWORK_RESPONSE_PREVIEW_CHARS,
   networkRequestAddress,
@@ -811,12 +812,13 @@ export function redactHeaders(
 }
 
 type NetworkTextFields = Pick<EvidenceBundle['networkErrors'][number],
-  'requestHeaders' | 'responseHeaders' | 'requestBody' | 'responseBody' | 'bodyCapture'>;
+  'requestQuery' | 'requestHeaders' | 'responseHeaders' | 'requestBody' | 'responseBody' | 'bodyCapture'>;
 
 function boundNetworkDetails<T extends NetworkTextFields>(entry: T): T {
   if (!entry.bodyCapture) return entry;
   const bodyCapture = { ...entry.bodyCapture };
   const next = { ...entry, bodyCapture };
+  if (next.requestQuery && next.requestQuery.length > MAX_NETWORK_DETAIL_QUERY_CHARS) delete next.requestQuery;
   for (const [side, field] of [['request', 'requestBody'], ['response', 'responseBody']] as const) {
     const value = next[field];
     if (value && (value.length > MAX_NETWORK_DETAIL_BODY_BYTES || new TextEncoder().encode(value).length > MAX_NETWORK_DETAIL_BODY_BYTES)) {
@@ -839,6 +841,7 @@ function redactNetworkTextFields<T extends NetworkTextFields>(
   entry: T, vault: PlaceholderVault, options: RedactionOptions, location: string,
 ): T {
   const next = { ...entry };
+  if (entry.requestQuery) next.requestQuery = redactFormBody(entry.requestQuery, vault, options, `${location}.requestQuery`);
   if (entry.requestHeaders) next.requestHeaders = redactHeadersInternal(entry.requestHeaders, vault, options, `${location}.requestHeaders`);
   if (entry.responseHeaders) next.responseHeaders = redactHeadersInternal(entry.responseHeaders, vault, options, `${location}.responseHeaders`);
   if (entry.requestBody) {

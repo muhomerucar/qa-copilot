@@ -9,7 +9,6 @@ import { createSerialUpdater } from './session-updater.js';
 import {
   EnvironmentInfoSchema,
   MAX_BUNDLE_SCREENSHOTS,
-  NetworkDetailOriginsSchema,
   RedactionCustomRuleSchema,
   bumpHostCount,
   collectBrowserEnvironment,
@@ -59,7 +58,6 @@ import {
   DEFAULT_SESSION_DATA,
   CAPTURE_SETTINGS_KEY,
   clipStepValue,
-  NETWORK_DETAIL_ORIGINS_KEY,
   applyRecordedTabState,
   badgeFor,
   buildBundleFromSession,
@@ -83,7 +81,6 @@ import type {
   ExtensionRequestMessage,
   JiraRpcResponse,
 } from './messages.js';
-import { isInCaptureScope, type NetworkCaptureScope } from './network-details.js';
 
 const SESSION_KEY = 'qa_copilot_live_session_v1';
 // Güvenlik: Jira PAT ve LLM API anahtarı asla chrome.storage.local/sync'e yazılmaz; yalnızca uçucu chrome.storage.session'da tutulur.
@@ -102,7 +99,6 @@ let cachedRedactionOptions: RedactionOptions | null = null;
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[CAPTURE_SETTINGS_KEY]) cachedCaptureSettings = null;
   if (area === 'local' && changes[STORAGE_REDACTION_RULES_KEY]) cachedRedactionOptions = null;
-  if (area === 'local' && changes[NETWORK_DETAIL_ORIGINS_KEY]) void applyNetworkDetailOrigins();
 });
 async function getCaptureSettings(): Promise<CaptureSettings> {
   if (cachedCaptureSettings) return cachedCaptureSettings;
@@ -302,7 +298,6 @@ function toSnapshot(data: ExtensionSessionData): LiveSessionSnapshot {
   if (data.captureLimited) snap.captureLimited = data.captureLimited;
   if (data.screenshotIssue) snap.screenshotIssue = data.screenshotIssue;
   if (data.tabContext) snap.tabContext = data.tabContext;
-  if (data.networkCapture) snap.networkDetails = true;
   return snap;
 }
 
@@ -317,61 +312,32 @@ async function getActiveTab(): Promise<chrome.tabs.Tab | null> {
   return tab ?? null;
 }
 
-async function configureNetworkCapture(tabId: number, scope: NetworkCaptureScope | null, closingId?: string): Promise<void> {
+/** Sayfaya kaydın kimliğini yazar: yakalayıcı yalnızca bu kimlik varken yayın yapar (bkz. endPageCapture). */
+async function markPageCapture(tabId: number, captureId: string): Promise<void> {
   await chrome.scripting.executeScript({
     target: { tabId }, world: 'MAIN', injectImmediately: true,
-    func: (next: NetworkCaptureScope | null, onlyIf: string | null) => {
-      const page = window as unknown as { __qaCopilotNetworkScope?: NetworkCaptureScope | null };
-      if (onlyIf === null || page.__qaCopilotNetworkScope?.id === onlyIf) page.__qaCopilotNetworkScope = next;
-    },
-    args: [scope, closingId ?? null],
-  });
-}
-
-async function readNetworkDetailOrigins(): Promise<string[]> {
-  const stored = await chrome.storage.local.get(NETWORK_DETAIL_ORIGINS_KEY);
-  const parsed = NetworkDetailOriginsSchema.safeParse(stored[NETWORK_DETAIL_ORIGINS_KEY]);
-  return parsed.success ? parsed.data : [];
-}
-
-/**
- * Panel ayrıntı servislerine köken ekleyip çıkarınca ayrıntılı kayıt sürüyorsa kapsam hemen güncellenir: sayfa
- * yakalayıcısı ve arka plan doğrulaması aynı listeyi kullanır. Ayrıntılar kapalı oturumu açmaz.
- */
-async function applyNetworkDetailOrigins(): Promise<void> {
-  const detailOrigins = await readNetworkDetailOrigins();
-  await updateSession(async (s) => {
-    if (!s.recording || !s.networkCapture) return null;
-    const networkCapture = { ...s.networkCapture, detailOrigins };
-    if (s.tabId !== undefined) await configureNetworkCapture(s.tabId, networkCapture).catch(() => undefined);
-    return { ...s, networkCapture };
+    func: (value: string) => { (window as unknown as { __qaCopilotCapture?: unknown }).__qaCopilotCapture = value; },
+    args: [captureId],
   });
 }
 
 /**
- * Kayıt bitince sayfadaki yakalayıcı susar (sayfa yenilenene kadar yerinde kalır ama hiçbir şey yayınlamaz) ve
- * ayrıntılı ağ kapsamı kalkar. Yalnızca bu oturumun işareti silinir: aynı sekmede yeni kayıt başladıysa dokunulmaz.
+ * Kayıt bitince sayfadaki yakalayıcı susar (sayfa yenilenene kadar yerinde kalır ama hiçbir şey yayınlamaz).
+ * Yalnızca bu oturumun kimliği silinir: aynı sekmede yeni kayıt başladıysa dokunulmaz.
  */
 function endPageCapture(session: ExtensionSessionData): Promise<void> {
-  if (session.tabId === undefined || !session.startedAt) return Promise.resolve();
+  if (session.tabId === undefined || !session.captureId) return Promise.resolve();
   return chrome.scripting.executeScript({
     target: { tabId: session.tabId }, world: 'MAIN', injectImmediately: true,
-    func: (token: string, scopeId: string | null) => {
-      const page = window as unknown as { __qaCopilotCaptureActive?: unknown; __qaCopilotNetworkScope?: NetworkCaptureScope | null };
-      if (page.__qaCopilotCaptureActive === token) page.__qaCopilotCaptureActive = false;
-      if (scopeId !== null && page.__qaCopilotNetworkScope?.id === scopeId) page.__qaCopilotNetworkScope = null;
+    func: (captureId: string) => {
+      const page = window as unknown as { __qaCopilotCapture?: unknown };
+      if (page.__qaCopilotCapture === captureId) page.__qaCopilotCapture = false;
     },
-    args: [session.startedAt, session.networkCapture?.id ?? null],
+    args: [session.captureId],
   }).then(() => undefined, () => undefined);
 }
 
-async function injectCaptureScripts(tabId: number, immediate: boolean, token: string): Promise<void> {
-  // 0. Oturum işareti: sayfa yakalayıcısı yalnızca bu işaret varken yayın yapar (bkz. endPageCapture)
-  await chrome.scripting.executeScript({
-    target: { tabId }, world: 'MAIN', injectImmediately: immediate,
-    func: (value: string) => { (window as unknown as { __qaCopilotCaptureActive?: unknown }).__qaCopilotCaptureActive = value; },
-    args: [token],
-  });
+async function injectCaptureScripts(tabId: number, immediate: boolean): Promise<void> {
   // 1. MAIN world: console.error & başarısız fetch/XHR yakalayıcı (debugger bandı çıkarmaz)
   await chrome.scripting.executeScript({
     target: { tabId },
@@ -431,13 +397,13 @@ async function injectAndReport(
   let injected = false;
   if (tabId !== undefined && !isRestrictedUrl(url)) {
     try {
-      // Eski bir otomatik veya elle yeniden bağlama, yeni oturumun kapsamını değiştiremez.
+      // Eski bir otomatik veya elle yeniden bağlama, yeni oturumun kimliğini değiştiremez.
       const current = await updateSession(async (value) => {
-        if (stillCurrent(value) && value.networkCapture) await configureNetworkCapture(tabId, value.networkCapture);
+        if (stillCurrent(value) && value.captureId) await markPageCapture(tabId, value.captureId);
         return null;
       });
       if (!stillCurrent(current)) return;
-      await injectCaptureScripts(tabId, immediate, startedAt ?? '');
+      await injectCaptureScripts(tabId, immediate);
       injected = true;
     } catch {
       // neden aşağıda sınıflanır
@@ -461,18 +427,8 @@ function captureTabFields(tab: chrome.tabs.Tab | null): Pick<ExtensionSessionDat
   };
 }
 
-/** Ağ ayrıntısının kapsamı; boş sekme gibi http(s) olmayan adreste kurulamaz. */
-async function createNetworkScope(url: string | undefined): Promise<NetworkCaptureScope | undefined> {
-  const address = url ? networkRequestAddress(url) : undefined;
-  return address ? {
-    id: crypto.randomUUID(), origin: new URL(address).origin, trackedEndpoints: effectiveTrackedEndpoints(await getCaptureSettings()),
-    detailOrigins: await readNetworkDetailOrigins(),
-  } : undefined;
-}
-
-async function startSession(networkDetails = false): Promise<LiveSessionSnapshot> {
+async function startSession(): Promise<LiveSessionSnapshot> {
   const tab = await getActiveTab();
-  const networkCapture = networkDetails ? await createNetworkScope(tab?.url) : undefined;
   // Önce kayıt durumu yazılır, SONRA script enjekte edilir: aksi halde sayfanın ilk olayları
   // recording=false görüp düşerdi.
   const next = await updateSession(async (previous) => {
@@ -484,8 +440,7 @@ async function startSession(networkDetails = false): Promise<LiveSessionSnapshot
       ...captureTabFields(tab),
       recording: true,
       startedAt: new Date().toISOString(),
-      ...(networkDetails ? { networkDetailsRequested: true } : {}),
-      ...(networkCapture ? { networkCapture } : {}),
+      captureId: crypto.randomUUID(),
     };
   });
   await injectAndReport(next, tab?.url);
@@ -781,15 +736,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!plan.inject && !metaChanged) return;
   void (async () => {
     // Gezinme sonrası oturumun sekme URL'i/başlığı güncel kalsın (ilk URL'de donmasın)
-    const session = await updateSession(async (cur) => {
+    const session = await updateSession((cur) => {
       if (!cur.recording || cur.tabId !== tabId) return null;
-      // Kayıt boş sekmede başladıysa istenen ağ ayrıntısı ilk http(s) adreste kurulur
-      const networkCapture = cur.networkDetailsRequested && !cur.networkCapture ? await createNetworkScope(tab.url) : undefined;
-      const sameMeta = !metaChanged || (tab.url === cur.tabUrl && tab.title === cur.tabTitle);
-      if (sameMeta && !networkCapture) return null;
+      if (!metaChanged || (tab.url === cur.tabUrl && tab.title === cur.tabTitle)) return null;
       return {
         ...cur,
-        ...(networkCapture ? { networkCapture } : {}),
         ...(tab.url ? { tabUrl: tab.url } : {}),
         ...(tab.title ? { tabTitle: tab.title } : {}),
       };
@@ -841,12 +792,9 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
   const senderTabId = sender.tab?.id;
   const isRecordingSender = (session: ExtensionSessionData): boolean =>
     session.recording && senderTabId !== undefined && session.tabId === senderTabId;
-  const allowsNetworkEvent = (session: ExtensionSessionData, { url, timestamp }: Pick<NetworkRequest, 'url' | 'timestamp'>, captureId: string | undefined) => {
-    if (!isRecordingSender(session)) return false;
-    if (session.startedAt && Date.parse(timestamp) < Date.parse(session.startedAt)) return false;
-    const scope = session.networkCapture;
-    return captureId === undefined || (sender.frameId === 0 && scope?.id === captureId && isInCaptureScope(url, scope));
-  };
+  const allowsNetworkEvent = (session: ExtensionSessionData, timestamp: string, captureId: string) =>
+    isRecordingSender(session) && sender.frameId === 0 && session.captureId === captureId
+    && (!session.startedAt || Date.parse(timestamp) >= Date.parse(session.startedAt));
   // PUSH_* ve INCREMENT_NOISE yanıt beklemez: kanalı açık tutmamak için false döneriz
   const fireAndForget = msg.type.startsWith('PUSH_') || msg.type === 'INCREMENT_NOISE';
 
@@ -857,7 +805,7 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         return;
       }
       case 'START_SESSION': {
-        sendResponse(await startSession(msg.networkDetails));
+        sendResponse(await startSession());
         return;
       }
       case 'STOP_SESSION': {
@@ -993,11 +941,10 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         const options = outcome === 'record' ? await storageRedactionOptions() : undefined;
         // İzleme listesi dışında kalsa da gerçek hata veren servis, Ayarlar'da "izle" önerisi olarak sayılır
         await updateSession((s) => {
-          if (!allowsNetworkEvent(s, payload, msg.captureId)) return null;
+          if (!allowsNetworkEvent(s, payload.timestamp, msg.captureId)) return null;
           const errorHosts = notable ? bumpHostCount(s.errorHosts ?? [], payload.url) : s.errorHosts;
           const withHosts = errorHosts ? { ...s, errorHosts } : s;
           if (outcome === 'record') {
-            // Kapsam dışı (captureId'siz) hata, ayrıntılı mod kapalıyken olduğu gibi gövdesiyle kalır.
             // Önceki oturumdan geciken yanıt allowsNetworkEvent'teki zaman denetiminde düşer.
             const [safe] = maskNetworkEvidence([payload], [], options ?? {}).errors;
             if (safe) {
@@ -1028,7 +975,7 @@ chrome.runtime.onMessage.addListener((rawMsg: unknown, sender, sendResponse) => 
         }) ? { ...request, id: `req-${crypto.randomUUID()}` } : null;
         const safe = kept ? maskNetworkEvidence([], [kept], await storageRedactionOptions()).requests[0] : undefined;
         await updateSession((s) => {
-          if (!allowsNetworkEvent(s, msg.payload, msg.captureId)) return null;
+          if (!allowsNetworkEvent(s, msg.payload.timestamp, msg.captureId)) return null;
           return safe
             ? boundSessionNetworkBodies({
                 ...s,

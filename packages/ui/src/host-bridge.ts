@@ -73,8 +73,6 @@ export interface LiveSessionSnapshot {
   /** Bu oturumda en çok hata veren servisler (Ayarlar'da "izle" önerisi olarak gösterilir). */
   errorHosts?: HostCount[];
   startedAt?: string;
-  /** Bu kayıtta ağ ayrıntıları (başlık ve gövde) kaydediliyor. */
-  networkDetails?: boolean;
 }
 
 export interface CaptureScreenshotResult {
@@ -271,16 +269,12 @@ export interface HostBridge {
 
   // Canlı Web Kayıt Köprüsü (Extension modunda aktiftir)
   getSessionState?(): Promise<LiveSessionSnapshot>;
-  startSession?(options?: { networkDetails: boolean }): Promise<LiveSessionSnapshot>;
+  startSession?(): Promise<LiveSessionSnapshot>;
   stopSession?(): Promise<LiveSessionSnapshot>;
   /** Süren kaydı durdurur ve topladıklarını siler; yanıt gelmezse hata fırlatır. */
   discardSession?(): Promise<LiveSessionSnapshot>;
   getLiveNetwork?(startedAt: string): Promise<LiveNetworkSnapshot | null>;
   setLiveNetworkRequestIncluded?(startedAt: string, id: string, included: boolean): Promise<boolean>;
-  /** Ayrıntısı (başlık ve gövde) kaydedilecek ek servis kökenleri; izleme listesinden ayrıdır. */
-  getNetworkDetailOrigins?(): Promise<string[]>;
-  /** Listeyi yazar (en fazla `MAX_NETWORK_DETAIL_ORIGINS`); kayıt sürüyorsa yeni çağrılara hemen uygulanır. */
-  setNetworkDetailOrigins?(origins: string[]): Promise<string[]>;
   /** Kayıtlı sekmeden tek kare ekran görüntüsü çeker; addToSession=true ise oturum tamponuna ekler. */
   captureScreenshot?(options?: { addToSession?: boolean }): Promise<CaptureScreenshotResult>;
   /** Aktif sekmeden, bulgu kaydından bağımsız bir kanıt görüntüsü çeker. */
@@ -354,8 +348,6 @@ export interface UiPreferences {
   enableJwt: boolean;
   /** Açık bırakılan ayrıntı bölümleri; varsayılan hepsi kapalı. */
   openReportSections: ReportSectionId[];
-  /** "Ağ ayrıntılarını kaydet": testçinin son seçimi hatırlanır; ilk açılışta kapalı (açık onay). */
-  recordNetworkDetails: boolean;
   /** Xray koşum yorumuna eklenecek bilgiler; boşsa yorum sunulmaz. */
   executionCommentFields: ExecutionCommentField[];
 }
@@ -379,7 +371,6 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   enableCreditCard: true,
   enableJwt: true,
   openReportSections: [],
-  recordNetworkDetails: false,
   executionCommentFields: [...EXECUTION_COMMENT_FIELDS],
 };
 

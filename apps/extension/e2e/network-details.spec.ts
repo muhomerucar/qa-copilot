@@ -9,7 +9,7 @@ import { launchExtension } from './launch.js';
 const requireJiraKit = createRequire(new URL('../../../packages/jira-kit/package.json', import.meta.url));
 const { unzipSync } = requireJiraKit('fflate') as { unzipSync(bytes: Uint8Array): Record<string, Uint8Array> };
 
-test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer', async ({}, testInfo) => {
+test('her servisin ağ ayrıntıları ayar gerektirmeden görünür, maskelenir ve seçilen çağrı bulguya geçer', async ({}, testInfo) => {
   // İki tema ve üç genişlikteki taramalar CI'da yerele göre yaklaşık on kat yavaştır.
   test.setTimeout(120_000);
   const temp = mkdtempSync(join(tmpdir(), 'qa-network-details-'));
@@ -33,7 +33,7 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
     });
     await context.route('http://127.0.0.1/**', async (route) => {
       const { pathname } = new URL(route.request().url());
-      if (pathname === '/api/large') return route.fulfill({ contentType: 'text/plain', body: 'x'.repeat(40_000) });
+      if (pathname === '/api/large') return route.fulfill({ contentType: 'text/plain', body: 'x'.repeat(140_000) });
       if (pathname === '/api/list') return route.fulfill({ json: { items: Array.from({ length: 400 }, (_, id) => ({ id, name: `Ürün ${id}` })), last: 'son-kayıt' } });
       if (pathname === '/api/soap') return route.fulfill({ status: 500, contentType: 'text/xml; charset=utf-8', body: '<hata><parola>test-xml-sirri</parola><mesaj>Kargo hesaplanamadı</mesaj></hata>' });
       if (pathname === '/api/empty') return route.fulfill({ status: 204 });
@@ -58,7 +58,7 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
       return route.fulfill({ contentType: 'text/html', body: '<title>Stok testi</title><h1>Stok testi</h1>' });
     });
 
-    // Kapsam dışı servis: ayrıntılı kayıt almaz ama hata kanıtı mod kapalıyken olduğu gibi kalır.
+    // Sayfadan farklı kökendeki servis (ör. api.site.com)
     await context.route('http://localhost/**', async (route) => {
       const cors = { 'access-control-allow-origin': '*' };
       if (new URL(route.request().url()).pathname === '/graphql') {
@@ -77,49 +77,23 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
     await panel.evaluate(() => chrome.storage.local.set({
       qa_copilot_storage_redaction_rules_v1: [{ name: 'Ekip referansı', pattern: 'TEAM-TEST-42', placeholderPrefix: 'TEAM' }],
     }));
-    const optIn = panel.getByRole('checkbox', { name: 'Ağ ayrıntılarını kaydet' });
-    await expect(optIn).not.toBeChecked();
     const recorded = await context.newPage();
     await recorded.goto('http://127.0.0.1/checkout');
 
-    // Kayıt kapalı modda yalnızca özet saklanır.
+    // Biten kayıttan geciken yanıt sonraki kayda karışmaz
     await recorded.bringToFront();
     const rpc = (type: string) => panel.evaluate((type) => chrome.runtime.sendMessage({ type }), type);
-    const basic = await rpc('START_SESSION');
-    await recorded.evaluate(() => fetch('/api/basic').then((res) => res.text()));
-    await expect.poll(async () => (await rpc('GET_SESSION_STATE')).networkRequestsCount).toBe(1);
-    const basicEntries = await panel.evaluate((startedAt) => chrome.runtime.sendMessage({ type: 'GET_LIVE_NETWORK', startedAt }), basic.startedAt);
-    expect(basicEntries.requests[0]).not.toHaveProperty('responseBody');
-    // Hatada başlık ve gövde ayrıntı kapalıyken de kalır: XHR başlıkları ve Request nesnesinin gövdesi dahil
-    await recorded.evaluate(async (key) => {
-      await new Promise<void>((done) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', '/api/error?xhr');
-        xhr.setRequestHeader('x-client', 'ayrintisiz-kayit');
-        xhr.setRequestHeader('x-api-key', key);
-        xhr.onloadend = () => done();
-        xhr.send('{}');
-      });
-      await fetch(new Request('/api/error?request', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kupon: 'INDIRIM25' }),
-      }));
-    }, syntheticKey);
-    await expect.poll(async () => (await panel.evaluate((startedAt) => chrome.runtime.sendMessage({ type: 'GET_LIVE_NETWORK', startedAt }),
-      basic.startedAt)).errors).toEqual([
-      expect.objectContaining({ requestHeaders: { 'x-client': 'ayrintisiz-kayit', 'x-api-key': expect.stringContaining('[REDACTED:') } }),
-      expect.objectContaining({ requestBody: expect.stringContaining('INDIRIM25'), responseBody: expect.stringContaining('Stok yetersiz') }),
-    ]);
+    await rpc('START_SESSION');
     const staleRequest = recorded.waitForRequest('**/api/stale');
     await recorded.evaluate(() => { void fetch('/api/stale').catch(() => undefined); });
     await staleRequest;
     await rpc('STOP_SESSION');
     await rpc('CLEAR_PENDING_BUNDLE');
 
-    await optIn.check();
     await recorded.bringToFront();
     await panel.getByRole('button', { name: 'Kaydı başlat', exact: true }).evaluate((button) => (button as HTMLButtonElement).click());
     await expect(panel.getByText('Kayıt açık', { exact: true })).toBeVisible();
-    await expect.poll(async () => recorded.evaluate(() => Boolean((window as Window & { __qaCopilotNetworkScope?: unknown }).__qaCopilotNetworkScope)))
+    await expect.poll(async () => recorded.evaluate(() => Boolean((window as Window & { __qaCopilotCapture?: unknown }).__qaCopilotCapture)))
       .toBe(true);
     const staleResponse = recorded.waitForResponse('**/api/stale');
     releaseStale();
@@ -154,6 +128,10 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
     await recorded.evaluate(async () => {
       await fetch('http://localhost/api/outside').then((res) => res.text());
       await fetch('http://localhost/graphql').then((res) => res.text());
+      await fetch('http://localhost/api/partner?sayfa=2&access_token=test-sorgu-sirri', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-kanal': 'web' },
+        body: JSON.stringify({ kargo: 'standart', password: 'test-form-parolasi' }),
+      }).then((res) => res.text());
     });
     const detailedStartedAt = (await rpc('GET_SESSION_STATE')).startedAt as string;
     await expect.poll(async () => {
@@ -165,11 +143,10 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
         }))
         .sort((a: { status: number }, b: { status: number }) => a.status - b.status);
     }).toEqual([
-      { status: 200, body: expect.stringContaining('Kupon servisi çöktü'), errorText: 'GraphQL errors', detailed: false },
-      { status: 503, body: expect.stringContaining('Dış servis yanıt vermiyor'), errorText: '', detailed: false },
+      { status: 200, body: expect.stringContaining('Kupon servisi çöktü'), errorText: 'GraphQL errors', detailed: true },
+      { status: 503, body: expect.stringContaining('Dış servis yanıt vermiyor'), errorText: '', detailed: true },
     ]);
 
-    await panel.getByRole('button', { name: 'Ağ isteklerini incele' }).click();
     const list = panel.getByRole('list', { name: 'Kaydedilen ağ istekleri' });
     await expect(list.getByRole('button', { name: /GET.*\/graphql.*HTTP 200, GraphQL hatası/ })).toBeVisible();
     const order = list.getByRole('button', { name: /POST.*\/api\/orders.*200/ });
@@ -177,11 +154,11 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
     await order.press('Enter');
     const tab = (name: string) => list.getByRole('tab', { name, exact: true });
     const shown = list.getByRole('tabpanel');
-    await expect(tab('Yanıt')).toHaveAttribute('aria-selected', 'true');
-    await expect(shown).toContainText('[REDACTED:TEAM_1]');
-    await tab('Yanıt').press('ArrowLeft');
-    await expect(tab('İstek')).toBeFocused();
+    await expect(tab('İstek')).toHaveAttribute('aria-selected', 'true');
     await expect(shown).toContainText('"order": "12345678901"');
+    await tab('İstek').press('ArrowRight');
+    await expect(tab('Yanıt')).toBeFocused();
+    await expect(shown).toContainText('[REDACTED:TEAM_1]');
     await tab('Başlıklar').click();
     await expect(shown).toContainText('x-api-key: [REDACTED:');
     await expect(shown).toContainText('x-request-id: qa-order-42');
@@ -200,9 +177,9 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
     await tab('Yanıt').click();
     await expect(shown).toContainText('Gövde boyut sınırını aştı.');
     await list.getByRole('button', { name: /POST.*\/api\/form.*200/ }).click();
-    await expect(shown).toContainText('order=12345678901');
-    await tab('İstek').click();
     await expect(shown).toContainText('pass=[REDACTED:');
+    await tab('Yanıt').click();
+    await expect(shown).toContainText('order=12345678901');
     await list.getByRole('button', { name: /GET.*\/api\/list.*200/ }).click();
     await expect(shown).toContainText('"last": "son-kayıt"');
     await list.getByRole('button', { name: /GET.*\/api\/soap.*500/ }).click();
@@ -214,42 +191,22 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
     await expect(list.getByRole('button', { name: /\/api\/redirect/ })).toHaveCount(0);
     const persisted = await sw.evaluate(async () => (await chrome.storage.session.get('qa_copilot_live_session_v1')).qa_copilot_live_session_v1);
     expect(JSON.stringify(persisted)).not.toContain(syntheticKey);
-    expect(JSON.stringify(persisted)).not.toMatch(/testci@example\.test|test-form-(?:parolasi|gidis-sirri|donus-sirri)|test-xml-sirri|TEAM-TEST-42|api\/stale/);
+    expect(JSON.stringify(persisted)).not.toMatch(/testci@example\.test|test-form-(?:parolasi|gidis-sirri|donus-sirri)|test-sorgu-sirri|test-xml-sirri|TEAM-TEST-42|api\/stale/);
     await expect(panel.getByText('Kayıt açık', { exact: true })).toBeVisible();
 
-    // Kapsam dışı servis listeden tek tıkla eklenir; kayıt sürerken yeni çağrıları hemen ayrıntılı kaydedilir.
-    await recorded.evaluate(() => fetch('http://localhost/api/partner').then((res) => res.text()));
-    const partner = list.getByRole('button', { name: /GET http:\/\/localhost\/api\/partner.*HTTP 200/ });
-    await partner.click();
-    const partnerItem = list.getByRole('listitem').filter({ hasText: 'localhost/api/partner' });
-    await expect(partnerItem).toContainText('Bu servis kayıt kapsamı dışında.');
-    for (const theme of ['light', 'dark']) {
-      await panel.evaluate((theme) => document.documentElement.setAttribute('data-theme', theme), theme);
-      await panel.setViewportSize({ width: 320, height: 900 });
-      expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-      const axe = await new AxeBuilder({ page: panel }).include('#live-network-list').withTags(['wcag2a', 'wcag2aa']).analyze();
-      expect(axe.violations).toEqual([]);
-      await partnerItem.scrollIntoViewIfNeeded();
-      await panel.screenshot({ path: testInfo.outputPath(`ag-ayrinti-ipucu-320-${theme}.png`) });
-    }
-    await panel.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
-    await panel.setViewportSize({ width: 420, height: 900 });
-    await partnerItem.getByRole('button', { name: 'Bu servisin ayrıntılarını kaydet' }).click();
-    await expect(partnerItem.getByRole('status')).toHaveText('Bu servisin yeni çağrıları ayrıntılı kaydedilir.');
-    await expect.poll(() => recorded.evaluate(() =>
-      (window as Window & { __qaCopilotNetworkScope?: { detailOrigins?: string[] } }).__qaCopilotNetworkScope?.detailOrigins))
-      .toEqual(['http://localhost']);
-    await recorded.evaluate(() => fetch('http://localhost/api/partner').then((res) => res.text()));
-    await expect(partner).toHaveCount(2);
-    await partner.first().click();
+    // Sayfadan farklı kökendeki servisin istek gövdesi, sorgusu ve başlıkları da satıra tıklayınca okunur
+    await list.getByRole('button', { name: /POST http:\/\/localhost\/api\/partner.*HTTP 200/ }).click();
+    await expect(shown).toContainText('"kargo": "standart"');
+    await expect(shown).toContainText('sayfa=2');
+    await expect(shown).toContainText('access_token=[REDACTED:');
+    await panel.screenshot({ path: testInfo.outputPath('ag-farkli-servis-420.png'), fullPage: true });
+    await tab('Başlıklar').click();
+    await expect(shown).toContainText('x-kanal: web');
+    await tab('Yanıt').click();
     await expect(shown).toContainText('kargo hazır');
-    await expect(list).not.toContainText('testci@example.test');
-    // "Ağ ayrıntılarını kaydet" seçimi hatırlanır: sonraki kayıt da ayrıntılı başlar
-    expect(await panel.evaluate(() => JSON.parse(localStorage.getItem('qa-copilot:ext-prefs:v1') ?? '{}').recordNetworkDetails))
-      .toBe(true);
+    await expect(list).not.toContainText(/testci@example\.test|test-form-parolasi|test-sorgu-sirri/);
 
     await panel.reload();
-    await panel.getByRole('button', { name: 'Ağ isteklerini incele' }).click();
     await order.click();
     await expect(chosen).toBeChecked();
     for (const theme of ['light', 'dark']) {
@@ -276,6 +233,16 @@ test('canlı ağ ayrıntıları maskelenir ve seçilen çağrı bulguya geçer',
     const reviewList = panel.getByRole('list', { name: 'Ağ istekleri', exact: true });
     await expect(reviewList.getByRole('checkbox', { name: /POST.*\/api\/orders/ })).toBeChecked();
     await expect(reviewList.getByRole('checkbox', { name: /GET.*\/api\/large/ })).not.toBeChecked();
+    // Yakala adımında da satıra tıklamak ayrıntıyı açar, seçimi değiştirmez
+    await reviewList.getByRole('button', { name: /POST.*\/api\/partner/ }).click();
+    await expect(reviewList.getByRole('tabpanel')).toContainText('"kargo": "standart"');
+    await expect(reviewList.getByRole('checkbox', { name: /POST.*\/api\/partner/ })).not.toBeChecked();
+    for (const width of [320, 420]) {
+      await panel.setViewportSize({ width, height: 900 });
+      expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await reviewList.getByRole('button', { name: /POST.*\/api\/partner/ }).scrollIntoViewIfNeeded();
+      await panel.screenshot({ path: testInfo.outputPath(`ag-yakala-${width}.png`) });
+    }
     await panel.getByRole('navigation', { name: 'Bulgu kaydı adımları' }).getByRole('button', { name: /Bulgu Kaydı/ }).click();
     const download = panel.waitForEvent('download');
     await panel.getByRole('button', { name: /\.zip indir/i }).click();

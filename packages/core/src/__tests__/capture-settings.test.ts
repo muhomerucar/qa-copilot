@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_CAPTURE_SETTINGS, MAX_NETWORK_DETAIL_ORIGINS, NetworkDetailOriginsSchema, resolveCaptureSettings, toNetworkDetailOrigin,
+  DEFAULT_CAPTURE_SETTINGS, resolveCaptureSettings,
 } from '../capture-settings.js';
 import { DEFAULT_IGNORED_DOMAINS, DEFAULT_IGNORED_EXTENSIONS } from '../noise-filter.js';
 
@@ -52,29 +52,5 @@ describe('resolveCaptureSettings — team-config yakalama ayarlarının güvenli
     });
     expect(r.ignoredDomains).toEqual(['a.test']);
     expect(r.ignoredExtensions).toHaveLength(200);
-  });
-});
-
-describe('ağ ayrıntısı servis kökenleri', () => {
-  it('adresi kökene çevirir; yol, sorgu ve parça atılır', () => {
-    expect(toNetworkDetailOrigin('https://API.example.test/orders?id=1#x')).toBe('https://api.example.test');
-    expect(toNetworkDetailOrigin('http://127.0.0.1:8080/api')).toBe('http://127.0.0.1:8080');
-  });
-
-  it('http(s) dışı, kimlik bilgisi taşıyan ya da bozuk adresi reddeder', () => {
-    expect(toNetworkDetailOrigin('ftp://files.example.test/a')).toBeNull();
-    expect(toNetworkDetailOrigin('chrome-extension://abc/page.html')).toBeNull();
-    expect(toNetworkDetailOrigin('https://user:secret@api.example.test/')).toBeNull();
-    expect(toNetworkDetailOrigin('api.example.test')).toBeNull();
-  });
-
-  it('şema yalnız normalleştirilmiş kökenleri ve sınırlı sayıyı kabul eder', () => {
-    expect(NetworkDetailOriginsSchema.safeParse(['https://api.example.test']).success).toBe(true);
-    expect(NetworkDetailOriginsSchema.safeParse(['https://api.example.test/orders']).success).toBe(false);
-    expect(NetworkDetailOriginsSchema.safeParse(['https://API.example.test']).success).toBe(false);
-    expect(NetworkDetailOriginsSchema.safeParse(['javascript:alert(1)']).success).toBe(false);
-    const many = Array.from({ length: MAX_NETWORK_DETAIL_ORIGINS + 1 }, (_, i) => `https://s${i}.example.test`);
-    expect(NetworkDetailOriginsSchema.safeParse(many).success).toBe(false);
-    expect(NetworkDetailOriginsSchema.safeParse(many.slice(1)).success).toBe(true);
   });
 });

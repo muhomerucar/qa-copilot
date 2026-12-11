@@ -1,4 +1,4 @@
-import { performanceThresholdsOf, summarizePerformance, type EvidenceBundle } from '@qa-copilot/core';
+import { CAPTURED_BODY_LIMIT_CHARS, performanceThresholdsOf, summarizePerformance, type EvidenceBundle } from '@qa-copilot/core';
 import { stripImageMetadataFromDataUrl, type DraftTone } from '@qa-copilot/jira-kit';
 import { countMaskedValues, type RedactionReport } from '@qa-copilot/redaction';
 import {
@@ -15,8 +15,9 @@ import { BUG_DRAFT_JSON_CONTRACT, SESSION_REPORT_JSON_CONTRACT } from './contrac
  * 1.2.0: Testçinin seçtiği ana ağ hatası bütçe kırpmasından korunur ve kanıt bloğu dışında odak yönergesi olur.
  * 1.3.0: Testçinin seçtiği başarılı ağ istekleri, akış bağlamı olarak kanıta eklenir.
  * 1.4.0: Testçi performans kanıtını seçtiyse dereceli kısa özet (`perf-N`) kanıta eklenir (docs/15).
+ * 1.5.0: Ayrıntılı kaydedilen hatanın başlıkları ve gövdesinin başı kanıta girer (her kayıt ayrıntılıdır).
  */
-export const PROMPT_VERSION = '1.4.0';
+export const PROMPT_VERSION = '1.5.0';
 
 /** Kanıt bloğu DIŞINA yazılabilecek kimlik biçimi (yönergeye güvenilmez metin taşınmasın). */
 const SAFE_EVIDENCE_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -162,16 +163,15 @@ export function buildBugDraftPrompt(
       url: n.url,
       status: n.status,
       durationMs: n.durationMs,
-      ...(n.bodyCapture ? {} : {
-        requestHeaders: n.requestHeaders,
-        requestBody: n.requestBody,
-        responseBody: n.responseBody,
-      }),
+      requestHeaders: n.requestHeaders,
+      // Canlı kayıt gövdeyi tam saklar; hatayı anlatmaya başı yeter, kalanı bütçeyi tüketir
+      requestBody: n.bodyCapture ? n.requestBody?.slice(0, CAPTURED_BODY_LIMIT_CHARS) : n.requestBody,
+      responseBody: n.bodyCapture ? n.responseBody?.slice(0, CAPTURED_BODY_LIMIT_CHARS) : n.responseBody,
       errorText: n.errorText,
     })),
     ...(sanitizedBundle.networkRequests?.length ? {
       networkRequests: sanitizedBundle.networkRequests.map(({
-        requestHeaders: _requestHeaders, responseHeaders: _responseHeaders, requestBody: _requestBody,
+        requestQuery: _requestQuery, requestHeaders: _requestHeaders, responseHeaders: _responseHeaders, requestBody: _requestBody,
         responseBody: _responseBody, bodyCapture: _bodyCapture, ...summary
       }) => summary),
     } : {}),

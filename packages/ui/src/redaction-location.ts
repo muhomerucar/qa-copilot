@@ -12,13 +12,14 @@ export type RedactionLocationContext = Pick<EvidenceBundle, 'networkErrors' | 'n
 
 const NETWORK_FIELDS: Record<string, string> = {
   url: 'istek adresi',
+  requestQuery: 'sorgu parametreleri',
   requestHeaders: 'istek başlığı',
   responseHeaders: 'yanıt başlığı',
   requestBody: 'istek gövdesi',
   responseBody: 'yanıt gövdesi',
   errorText: 'hata metni',
 };
-const NETWORK_REQUEST_FIELDS: Record<string, string> = { url: 'istek adresi', responsePreview: 'yanıt kesiti' };
+const NETWORK_REQUEST_FIELDS: Record<string, string> = { ...NETWORK_FIELDS, responsePreview: 'yanıt kesiti' };
 const CONSOLE_FIELDS: Record<string, string> = { message: 'mesaj', source: 'kaynak adresi', stack: 'hata yığını' };
 const STEP_FIELDS: Record<string, string> = { label: 'adım metni', target: 'tıklanan öğe', url: 'adres' };
 const ENV_FIELDS: Record<string, string> = {

@@ -3,7 +3,6 @@ import {
   CAPTURED_BODY_LIMIT_CHARS,
   CORRELATION_HEADER_NAMES,
   DEFAULT_CAPTURE_SETTINGS,
-  MAX_CORRELATION_VALUE_CHARS,
   MAX_LIVE_NETWORK_REQUESTS,
   MAX_NETWORK_DETAIL_BODY_BYTES,
   type ConsoleError,
@@ -26,9 +25,9 @@ const sizeOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value
 
 function worstNetworkError(i: number): NetworkError {
   const headers: Record<string, string> = {};
-  for (let h = 0; h < 30; h++) headers[`x-custom-header-${h}`.padEnd(40, 'n')] = 'v'.repeat(200); // sanitizeHeaders üst sınırı
+  for (let h = 0; h < 30; h++) headers[`x-custom-header-${h}`.padEnd(40, 'n')] = 'v'.repeat(200);
   const corr: Record<string, string> = {};
-  for (const name of CORRELATION_HEADER_NAMES) corr[name] = 'c'.repeat(MAX_CORRELATION_VALUE_CHARS);
+  for (const name of CORRELATION_HEADER_NAMES) corr[name] = 'c'.repeat(128);
   return {
     id: `net-${i}-${'x'.repeat(24)}`,
     timestamp: new Date().toISOString(),

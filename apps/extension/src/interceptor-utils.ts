@@ -1,8 +1,5 @@
 import { hasGraphQlErrors } from '@qa-copilot/core';
 
-// Sayfa yakalayıcı bu sabit ve yardımcıyı buradan alır (tek içe aktarma noktası; build tek dosyada paketler)
-export { CAPTURED_BODY_LIMIT_CHARS, pickCorrelationHeaders } from '@qa-copilot/core';
-
 /**
  * page-interceptor için saf yardımcılar (DOM/chrome bağımlılığı yok → birim test edilebilir).
  * page-interceptor.js build sırasında bu dosyayı içine paketler.
@@ -11,31 +8,6 @@ export { CAPTURED_BODY_LIMIT_CHARS, pickCorrelationHeaders } from '@qa-copilot/c
 /** İptal edilen istek (AbortController, SPA rota değişimi) bir hata değildir; rapora girmez. */
 export function isAbortError(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError';
-}
-
-export interface XhrLike {
-  responseType: string;
-  readonly responseText?: string;
-  readonly response: unknown;
-}
-
-/**
- * XHR yanıt gövdesini responseType'a göre güvenle okur. blob/arraybuffer/document için okuma yapılmaz;
- * responseText'e yanlış tipte erişim InvalidStateError fırlatacağından her yol try/catch içindedir.
- */
-export function readXhrBody(xhr: XhrLike, maxChars: number): string | undefined {
-  try {
-    if (xhr.responseType === '' || xhr.responseType === 'text') {
-      const text = xhr.responseText;
-      return typeof text === 'string' ? text.slice(0, maxChars) : undefined;
-    }
-    if (xhr.responseType === 'json') {
-      return xhr.response === null || xhr.response === undefined ? undefined : JSON.stringify(xhr.response).slice(0, maxChars);
-    }
-  } catch {
-    // erişilemeyen gövde: yalnızca durum koduyla devam
-  }
-  return undefined;
 }
 
 /** Göreli URL'yi sayfa adresiyle mutlaklaştırır; çözülemezse olduğu gibi döner. */
@@ -58,41 +30,6 @@ export function shouldInspectForGraphQl(method: string, url: string, contentType
 
 export function responseHasGraphQlErrors(text: string): boolean {
   return hasGraphQlErrors(text);
-}
-
-/**
- * 200 OK GraphQL errors[] tespitini gövde kırpmasından ÖNCE yapar; böylece 2 KB'den büyük
- * yanıtlar kırpılıp geçersiz JSON'a dönüşmeden yakalanır, saklanan özet yine maxBodyChars ile sınırlıdır.
- */
-export function inspectResponseBodyForErrors(
-  rawText: string,
-  isHttpError: boolean,
-  maxBodyChars: number,
-  maxInspectChars = 512_000,
-): { isError: boolean; responseBody?: string } {
-  let isError = isHttpError;
-  if (!isError && rawText.length <= maxInspectChars && responseHasGraphQlErrors(rawText)) {
-    isError = true;
-  }
-  return isError ? { isError: true, responseBody: rawText.slice(0, maxBodyChars) } : { isError: false };
-}
-
-/** İstek gövdesini metne çevirir: dosya içeriği ve ikili veri ASLA okunmaz, yalnızca özeti yazılır. */
-export function serializeRequestBody(body: unknown, maxChars: number): string | undefined {
-  if (body === undefined || body === null) return undefined;
-  if (typeof body === 'string') return body.slice(0, maxChars);
-  if (body instanceof URLSearchParams) return body.toString().slice(0, maxChars);
-  if (typeof FormData !== 'undefined' && body instanceof FormData) {
-    const parts: string[] = [];
-    body.forEach((value, key) => {
-      parts.push(typeof value === 'string' ? `${key}=${value}` : `${key}=[dosya: ${(value as File).name ?? 'adsız'}]`);
-    });
-    return parts.join('&').slice(0, maxChars);
-  }
-  if (typeof Blob !== 'undefined' && body instanceof Blob) return `[ikili gövde: ${body.size} bayt]`;
-  if (body instanceof ArrayBuffer) return `[ikili gövde: ${body.byteLength} bayt]`;
-  if (ArrayBuffer.isView(body)) return `[ikili gövde: ${body.byteLength} bayt]`;
-  return undefined;
 }
 
 /** console.error argümanları içindeki ilk Error'un stack'i (sınırlı). */
@@ -176,34 +113,4 @@ export function formatConsoleArgs(args: unknown[], maxChars: number): string {
     }
   }
   return out;
-}
-
-/**
- * Yanıt gövdesinin başını okur ve sınırı aşınca durur. Asıl yanıt sayfaya dokunulmadan döner; kopya en fazla
- * `maxBytes` kadar ve `timeoutMs` süresince okunur (açık kalan akış sonsuza dek beklenmez).
- */
-export async function readResponsePrefix(response: Response, maxBytes: number, timeoutMs = 5000): Promise<{ text: string; truncated: boolean }> {
-  const reader = response.body?.getReader();
-  if (!reader) return { text: '', truncated: false };
-  const decoder = new TextDecoder();
-  let text = '';
-  let bytes = 0;
-  let expired = false;
-  const timer = setTimeout(() => { expired = true; void reader.cancel().catch(() => undefined); }, timeoutMs);
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done || expired) return { text: text + decoder.decode(), truncated: expired };
-      const room = maxBytes - bytes;
-      bytes += value.byteLength;
-      if (value.byteLength > room) {
-        text += decoder.decode(value.subarray(0, Math.max(0, room)));
-        return { text: text.slice(0, maxBytes), truncated: true };
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    clearTimeout(timer);
-    void reader.cancel().catch(() => undefined);
-  }
 }

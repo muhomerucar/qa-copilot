@@ -1,29 +1,10 @@
 import {
-  MAX_NETWORK_DETAIL_BODY_BYTES, MAX_NETWORK_DETAIL_HEADERS, MAX_NETWORK_DETAIL_HEADER_VALUE_CHARS,
-  matchesTrackedEndpoint, type NetworkBodyCaptureState, type NetworkRequest,
+  CAPTURED_BODY_LIMIT_CHARS, MAX_NETWORK_DETAIL_BODY_BYTES, MAX_NETWORK_DETAIL_HEADERS, MAX_NETWORK_DETAIL_HEADER_VALUE_CHARS,
+  MAX_NETWORK_DETAIL_QUERY_CHARS, type NetworkBodyCaptureState, type NetworkRequest,
 } from '@qa-copilot/core';
 import { redactNetworkDetails } from '@qa-copilot/redaction';
 
-export interface NetworkCaptureScope {
-  id: string;
-  origin: string;
-  trackedEndpoints: string[];
-  /** Testçinin listeden eklediği servis kökenleri; kayıt sürerken de güncellenir. */
-  detailOrigins?: string[] | undefined;
-}
-
-export function isInCaptureScope(url: string, scope: NetworkCaptureScope): boolean {
-  try {
-    const address = new URL(url);
-    if (address.protocol !== 'https:' && address.protocol !== 'http:') return false;
-    if (scope.detailOrigins?.includes(address.origin)) return true;
-    return scope.trackedEndpoints.length ? matchesTrackedEndpoint(url, scope.trackedEndpoints) : address.origin === scope.origin;
-  } catch {
-    return false;
-  }
-}
-
-export type NetworkDetails = Pick<NetworkRequest, 'requestHeaders' | 'responseHeaders' | 'requestBody' | 'responseBody' | 'bodyCapture'>;
+export type NetworkDetails = Pick<NetworkRequest, 'requestQuery' | 'requestHeaders' | 'responseHeaders' | 'requestBody' | 'responseBody' | 'bodyCapture'>;
 type Body = { state: NetworkBodyCaptureState; text?: string; form?: true };
 const EMPTY: Body = { state: 'empty' };
 export const UNAVAILABLE_BODY: Body = { state: 'unavailable' };
@@ -56,10 +37,20 @@ export function collectNetworkHeaders(input?: HeadersInit): Record<string, strin
   return headers;
 }
 
-export function captureBodyText(text: string, maxBytes = MAX_NETWORK_DETAIL_BODY_BYTES, form = false): Body {
+interface BodyOptions {
+  maxBytes?: number | undefined;
+  /** Hata yanıtı: sınırı aşan gövdenin başı saklanır, çünkü hatanın nedeni orada yazar. */
+  keepStart?: boolean | undefined;
+}
+
+function tooLarge(text: string, keepStart: boolean | undefined): Body {
+  return keepStart ? { state: 'too-large', text: text.slice(0, CAPTURED_BODY_LIMIT_CHARS) } : TOO_LARGE;
+}
+
+export function captureBodyText(text: string, { maxBytes = MAX_NETWORK_DETAIL_BODY_BYTES, keepStart }: BodyOptions = {}, form = false): Body {
   if (!text.length) return EMPTY;
   return text.length > maxBytes || new TextEncoder().encode(text).length > maxBytes
-    ? TOO_LARGE : { state: 'captured', text, ...(form ? { form: true } : {}) };
+    ? tooLarge(text, keepStart) : { state: 'captured', text, ...(form ? { form: true } : {}) };
 }
 
 const FORM_MIME = 'application/x-www-form-urlencoded';
@@ -77,8 +68,8 @@ function isTextContent(mime: string): boolean {
   return mime === '' || TEXT_MIME.test(mime);
 }
 
-function captureTypedText(text: string, maxBytes: number | undefined, mime: string): Body {
-  return mime === '' && BINARY_CHARS.test(text) ? UNAVAILABLE_BODY : captureBodyText(text, maxBytes, mime === FORM_MIME);
+function captureTypedText(text: string, options: BodyOptions, mime: string): Body {
+  return mime === '' && BINARY_CHARS.test(text) ? UNAVAILABLE_BODY : captureBodyText(text, options, mime === FORM_MIME);
 }
 
 /** Gövdenin bildirilen karakter kümesi; tanınmıyorsa UTF-8. */
@@ -92,11 +83,12 @@ function decoderFor(contentType: string | null): TextDecoder {
 }
 
 /** Kopyalanan Fetch akışını okur. Asıl yanıt akışını okumaz ve bekletmez. */
-export async function readNetworkText(message: Request | Response, maxBytes = MAX_NETWORK_DETAIL_BODY_BYTES): Promise<Body> {
+export async function readNetworkText(message: Request | Response, options: BodyOptions = {}): Promise<Body> {
+  const { maxBytes = MAX_NETWORK_DETAIL_BODY_BYTES, keepStart } = options;
   if (!message.body) return EMPTY;
   const mime = mimeType(message.headers.get('content-type'));
   if (!isTextContent(mime)) return UNAVAILABLE_BODY;
-  if (Number(message.headers.get('content-length')) > maxBytes) return TOO_LARGE;
+  if (!keepStart && Number(message.headers.get('content-length')) > maxBytes) return TOO_LARGE;
   try {
     const reader = message.clone().body?.getReader();
     if (!reader) return EMPTY;
@@ -110,9 +102,11 @@ export async function readNetworkText(message: Request | Response, maxBytes = MA
       while (true) {
         const { value, done } = await reader.read();
         if (expired) return UNAVAILABLE_BODY;
-        if (done) return captureTypedText(text + decoder.decode(), maxBytes, mime);
+        if (done) return captureTypedText(text + decoder.decode(), options, mime);
         bytes += value.byteLength;
-        if (bytes > maxBytes) return TOO_LARGE;
+        if (bytes > maxBytes) {
+          return tooLarge(keepStart ? text + decoder.decode(value.subarray(0, CAPTURED_BODY_LIMIT_CHARS), { stream: true }) : '', keepStart);
+        }
         text += decoder.decode(value, { stream: true });
       }
     } finally {
@@ -126,8 +120,8 @@ export async function readNetworkText(message: Request | Response, maxBytes = MA
 
 export function captureRequestBody(body: unknown, contentType?: string): Body {
   if (body === null || body === undefined) return EMPTY;
-  if (typeof body === 'string') return captureBodyText(body, undefined, mimeType(contentType) === FORM_MIME);
-  if (body instanceof URLSearchParams) return captureBodyText(body.toString(), undefined, true);
+  if (typeof body === 'string') return captureBodyText(body, {}, mimeType(contentType) === FORM_MIME);
+  if (body instanceof URLSearchParams) return captureBodyText(body.toString(), {}, true);
   if (body instanceof FormData) {
     // Köprü alan adını yapısal maskeleme için korur. Dosya içeriği yerine dosya türünü gösterir.
     const fields = new URLSearchParams();
@@ -138,27 +132,43 @@ export function captureRequestBody(body: unknown, contentType?: string): Body {
       if (chars > MAX_NETWORK_DETAIL_BODY_BYTES) return TOO_LARGE;
       fields.append(key, text);
     }
-    return captureBodyText(fields.toString(), undefined, true);
+    return captureBodyText(fields.toString(), {}, true);
   }
-  return UNAVAILABLE_BODY;
+  // İkili veri okunmaz; testçi boyutunu görür
+  const bytes = body instanceof Blob ? body.size : body instanceof ArrayBuffer || ArrayBuffer.isView(body) ? body.byteLength : undefined;
+  return bytes === undefined ? UNAVAILABLE_BODY : { state: 'unavailable', text: `[ikili gövde: ${bytes} bayt]` };
 }
 
 export function captureXhrResponse(xhr: XMLHttpRequest): Body {
+  const options = { keepStart: xhr.status >= 400 };
   if (xhr.status === 0) return UNAVAILABLE_BODY;
   if (xhr.status === 204 || xhr.status === 205) return EMPTY;
   const mime = mimeType(xhr.getResponseHeader('content-type'));
   if (!isTextContent(mime)) return UNAVAILABLE_BODY;
-  if (Number(xhr.getResponseHeader('content-length')) > MAX_NETWORK_DETAIL_BODY_BYTES) return TOO_LARGE;
-  if (xhr.responseType === '' || xhr.responseType === 'text') return captureTypedText(xhr.responseText, undefined, mime);
-  if (xhr.responseType === 'json' && xhr.response !== null) return captureBodyText(JSON.stringify(xhr.response));
+  if (!options.keepStart && Number(xhr.getResponseHeader('content-length')) > MAX_NETWORK_DETAIL_BODY_BYTES) return TOO_LARGE;
+  if (xhr.responseType === '' || xhr.responseType === 'text') return captureTypedText(xhr.responseText, options, mime);
+  if (xhr.responseType === 'json' && xhr.response !== null) return captureBodyText(JSON.stringify(xhr.response), options);
   return UNAVAILABLE_BODY;
 }
 
+/** Sorgu dizesi; sınırı aşarsa bütün olarak bırakılır (uzun bir sır parçalanmaz). */
+function queryOf(url: string): string | undefined {
+  try {
+    const query = new URL(url).search.slice(1);
+    return query && query.length <= MAX_NETWORK_DETAIL_QUERY_CHARS / 2 ? query : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Testçinin göreceği istek ayrıntısı; sayfadan çıkmadan yerleşik kurallarla maskelenir. */
 export function collectNetworkDetails(
+  url: string,
   requestHeaders: Record<string, string>, request: Body,
   responseHeaders: Record<string, string>, response: Body,
 ): NetworkDetails {
   return redactNetworkDetails({
+    requestQuery: queryOf(url),
     requestHeaders,
     responseHeaders,
     requestBody: request.text,
