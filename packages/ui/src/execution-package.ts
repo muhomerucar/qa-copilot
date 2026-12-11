@@ -2,10 +2,12 @@ import type { EvidenceBundle } from '@qa-copilot/core';
 import {
   bytesToBase64,
   createEvidenceZip,
+  encodeTextFile,
   ExecutionEvidenceError,
   formatPlainText,
   MAX_EXECUTION_EVIDENCE_TEXT_BYTES,
   type BugDraft,
+  type ExecutionCommentField,
   type ExecutionEvidenceFile,
 } from '@qa-copilot/jira-kit';
 import { redactText, type RedactionOptions, type RedactionReport } from '@qa-copilot/redaction';
@@ -16,6 +18,15 @@ export interface ExecutionFindingPackage {
   draft: BugDraft;
   redactionOptions: RedactionOptions;
 }
+
+export const EXECUTION_COMMENT_LABELS: Record<ExecutionCommentField, string> = {
+  summary: 'Bulgu özeti',
+  environment: 'Ortam ve tarayıcı',
+  time: 'Zaman damgası',
+  steps: 'Test adımları',
+  network: 'Ağ hataları',
+  console: 'Konsol hataları',
+};
 
 export type ExecutionPackageFileKind = 'zip' | 'txt';
 
@@ -59,7 +70,7 @@ export async function createExecutionPackageFiles(
       const filename = `qa-evidence-${evidenceUuid(digest)}.zip`;
       return { filename, capturedOn, data: bytesToBase64(bytes), contentType: 'application/zip' };
     }
-    const bytes = utf8.encode(formatExecutionPackageSummary(draft));
+    const bytes = encodeTextFile(formatExecutionPackageSummary(draft));
     if (bytes.length > MAX_EXECUTION_EVIDENCE_TEXT_BYTES) {
       throw new ExecutionEvidenceError('Özet çok büyük. Uzun metinleri kısaltıp tekrar dene.');
     }

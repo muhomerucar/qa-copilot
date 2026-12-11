@@ -156,3 +156,17 @@ describe('sanitizePreferences — açık rapor bölümleri', () => {
     expect(sanitizePreferences(legacy).openReportSections).toEqual([]);
   });
 });
+
+describe('sanitizePreferences — koşum yorumu bilgileri', () => {
+  it('seçimi korur; tekrarı ve bilinmeyen adı atar, boş seçime izin verir', () => {
+    const fields = (value: unknown) => sanitizePreferences({ ...DEFAULT_UI_PREFERENCES, executionCommentFields: value }).executionCommentFields;
+    expect(fields(['console', 'steps', 'steps', 'x', 3])).toEqual(['steps', 'console']);
+    expect(fields([])).toEqual([]);
+  });
+
+  it('negatif: eski kayıt ve dizi olmayan değer varsayılana (hepsi açık) döner', () => {
+    const { executionCommentFields: all, ...legacy } = DEFAULT_UI_PREFERENCES;
+    expect(sanitizePreferences(legacy).executionCommentFields).toEqual(all);
+    expect(sanitizePreferences({ ...legacy, executionCommentFields: 'steps' }).executionCommentFields).toEqual(all);
+  });
+});

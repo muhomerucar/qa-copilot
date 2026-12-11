@@ -107,7 +107,7 @@ export function gradeXraySummaryNoPii(
   forbiddenRawStrings: string[],
   orderNumber: string,
 ): GradeResult {
-  const text = attachment.contentType === 'text/plain' ? decodeExecutionEvidenceText(attachment.data) : null;
+  const text = /^text\/plain(?:;charset=utf-8)?$/.test(attachment.contentType) ? decodeExecutionEvidenceText(attachment.data) : null;
   if (text === null) return { passed: false, reason: 'Xray özeti okunur UTF-8 metni olmalı.' };
   const privacy = assertNoRawPii(text, forbiddenRawStrings);
   if (!privacy.passed) return privacy;

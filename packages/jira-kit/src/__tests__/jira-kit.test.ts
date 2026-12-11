@@ -90,6 +90,18 @@ it.each([
   expect(formatStandardMarkdown(draft)).not.toContain('gizli alanı engellendi');
 });
 
+it('girilen değer adımı ve yıldızlı gizli alan adımı rapora olduğu gibi girer', () => {
+  const bundle = createSampleBundle();
+  bundle.steps = [
+    { id: 's1', timestamp: '14:20:06', action: 'input', label: "Ad alanına 'Ayşe' değeri girildi" },
+    { id: 's2', timestamp: '14:20:07', action: 'sensitive-input-blocked', label: "Şifre alanına '*****' değeri girildi", masked: true },
+  ];
+  const { sanitized, report } = redactEvidenceBundle(bundle);
+  expect(buildDraftFromBundle(sanitized, report).stepsToReproduce).toEqual([
+    "Ad alanına 'Ayşe' değeri girildi", "Şifre alanına '*****' değeri girildi",
+  ]);
+});
+
 describe('@qa-copilot/jira-kit — Araç-Agnostik Bulgu Formatları, Jira Wiki & .zip Paketi', () => {
   it('kısa ton son tetikleme adımını korur ve gerçekleşen sonucu kısaltır', () => {
     const bundle = createSampleBundle();

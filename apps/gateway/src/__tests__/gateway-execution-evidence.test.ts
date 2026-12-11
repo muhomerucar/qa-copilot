@@ -133,3 +133,28 @@ it('Gateway Xray statü kataloğunu ve seçili koşumun sonucunu bağımsız ve 
   ]);
   expect(JSON.stringify(onAudit.mock.calls)).not.toMatch(/test-pat|Blocked\/QA|QA-20/);
 });
+
+it('Gateway koşum yorumunu iletir; doğrulanamayan yorumu denetim kaydında kısmi sayar ve metni günlüğe almaz', async () => {
+  const run = { id: 40, testExecKey: 'QA-10', testKey: 'QA-20', status: 'TODO', evidences: [] };
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(run))
+    .mockResolvedValueOnce(Response.json({ raw: 'Önceki not' }))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    .mockResolvedValueOnce(Response.json(run))
+    .mockResolvedValueOnce(Response.json({ raw: 'Önceki not' }));
+  const onAudit = vi.fn();
+  const app = createGatewayApp({ allowedJiraOrigins: ['https://jira.corp'], fetchImpl, onAudit });
+  const response = await app.request('/api/v1/jira/execution-evidence', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Jira-Pat': 'test-pat' },
+    body: JSON.stringify({
+      baseUrl: 'https://jira.corp', target: 'data-center',
+      payload: { executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'keep', screenshots: [], comment: 'Yeni yorum' },
+    }),
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ commentStatus: 'missing' });
+  expect(JSON.parse(fetchImpl.mock.calls[2]![1]!.body as string)).toEqual({ comment: 'Önceki not\n\nYeni yorum' });
+  expect(onAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'jira.execution-evidence', status: 'partial' }));
+  expect(JSON.stringify(onAudit.mock.calls)).not.toMatch(/Yeni yorum|Önceki not/);
+});

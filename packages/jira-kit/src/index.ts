@@ -11,3 +11,5 @@ export * from './jira-url.js';
 export * from './jira-session.js';
 export * from './project-search.js';
 export * from './execution-evidence.js';
+export * from './text-file.js';
+export * from './execution-comment.js';

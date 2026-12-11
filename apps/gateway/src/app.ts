@@ -419,7 +419,8 @@ export function createGatewayApp(options: GatewayAppOptions = {}) {
       const result = await makeClient(check.normalizedBaseUrl, 'data-center', pat).saveExecutionEvidence(parsed.data.payload);
       const pending = result.evidenceResults?.some(({ status }) => status !== 'confirmed') ||
         (result.defectResult && result.defectResult.status !== 'confirmed') ||
-        (result.outcomeStatus && result.outcomeStatus !== 'confirmed');
+        (result.outcomeStatus && result.outcomeStatus !== 'confirmed') ||
+        (result.commentStatus && result.commentStatus !== 'confirmed');
       auditRun(pending ? 'partial' : 'ok');
       return c.json(result);
     } catch (err) {

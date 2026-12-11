@@ -11,6 +11,7 @@ import type {
 import type {
   BugDraft,
   DraftTone,
+  ExecutionCommentField,
   ExecutionEvidenceInput,
   ExecutionEvidenceResult,
   ExecutionRunIds,
@@ -26,6 +27,7 @@ import type {
   JiraUserIdentity,
   JiraTeamProvider,
 } from '@qa-copilot/jira-kit';
+import { EXECUTION_COMMENT_FIELDS } from '@qa-copilot/jira-kit';
 import {
   PROVIDER_PRESETS,
   type ConnectionTestResult,
@@ -350,6 +352,8 @@ export interface UiPreferences {
   openReportSections: ReportSectionId[];
   /** "Ağ ayrıntılarını kaydet": testçinin son seçimi hatırlanır; ilk açılışta kapalı (açık onay). */
   recordNetworkDetails: boolean;
+  /** Xray koşum yorumuna eklenecek bilgiler; boşsa yorum sunulmaz. */
+  executionCommentFields: ExecutionCommentField[];
 }
 
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
@@ -372,6 +376,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   enableJwt: true,
   openReportSections: [],
   recordNetworkDetails: false,
+  executionCommentFields: [...EXECUTION_COMMENT_FIELDS],
 };
 
 /** Sistem tema tercihini algılar (Node/SSR/test ortamında deterministik olarak 'light' döner). */
@@ -442,7 +447,7 @@ export function isJiraExportEnabled(prefs: Pick<UiPreferences, 'jiraBaseUrl'>): 
   return prefs.jiraBaseUrl.trim().length > 0;
 }
 
-/** Koşum kanıtı yalnızca ekran görüntüsü alıp Xray'e yazabilen eklentide vardır. Sekme için ayrıca Jira Data Center adresi gerekir. */
+/** Koşum kanıtı yalnızca ekran görüntüsü alıp Xray'e yazabilen eklentide çalışır. */
 export function supportsExecutionEvidence(bridge: HostBridge): boolean {
   return bridge.mode === 'extension' && !!bridge.captureExecutionScreenshot && !!bridge.jira?.saveExecutionEvidence;
 }
@@ -456,7 +461,7 @@ export function sanitizePreferences(raw: unknown): UiPreferences {
 
   const source = raw as Record<string, unknown>;
   for (const key of Object.keys(DEFAULT_UI_PREFERENCES) as Array<keyof UiPreferences>) {
-    if (key === 'llmProfiles' || key === 'openReportSections') continue; // nesne alanları: aşağıda ayrıca süzülür
+    if (key === 'llmProfiles' || key === 'openReportSections' || key === 'executionCommentFields') continue; // nesne alanları: aşağıda ayrıca süzülür
     const value = source[key];
     if (value === undefined || typeof value !== typeof DEFAULT_UI_PREFERENCES[key]) continue;
     const allowed = PREFERENCE_ENUMS[key];
@@ -474,6 +479,10 @@ export function sanitizePreferences(raw: unknown): UiPreferences {
   out['openReportSections'] = Array.isArray(sections)
     ? REPORT_SECTION_IDS.filter((id) => sections.includes(id))
     : [];
+  const commentFields = source['executionCommentFields'];
+  out['executionCommentFields'] = Array.isArray(commentFields)
+    ? EXECUTION_COMMENT_FIELDS.filter((field) => commentFields.includes(field))
+    : [...EXECUTION_COMMENT_FIELDS];
   // Eski varsayılan (ör. Foundry'de `claude-sonnet-4-5`) çoğu kaynakta yok ve ilk istek başarısız oluyordu
   const provider = out['llmProvider'] as LlmProviderId;
   if (LEGACY_DEFAULT_MODELS[provider] !== undefined && out['llmModel'] === LEGACY_DEFAULT_MODELS[provider]) {

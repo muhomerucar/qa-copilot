@@ -2,20 +2,23 @@ import { useEffect, useId, useMemo, useState, useSyncExternalStore, type FormEve
 import { Camera } from 'lucide-react';
 import { MAX_BUNDLE_SCREENSHOTS, type EvidenceFile } from '@qa-copilot/core';
 import {
-  ExecutionEvidenceError, ExecutionEvidenceInputSchema, ExecutionIssueIdSchema,
+  formatExecutionComment, ExecutionEvidenceError, ExecutionEvidenceInputSchema, ExecutionIssueIdSchema,
   JiraIssueKeySchema, tryJiraConnectionKey, type ExecutionRunIds, type ExecutionTestsResult, type ExecutionVerification,
 } from '@qa-copilot/jira-kit';
 import { screenshotIssueMessage } from '../capture-hints.js';
 import {
-  createExecutionPackageFiles, estimateExecutionZipKb, formatExecutionPackageSummary,
+  createExecutionPackageFiles, estimateExecutionZipKb, EXECUTION_COMMENT_LABELS, formatExecutionPackageSummary,
   type ExecutionFindingPackage, type ExecutionPackageFileKind,
 } from '../execution-package.js';
-import type { HostBridge, JiraConnectionSettings, UiPreferences } from '../host-bridge.js';
+import { supportsExecutionEvidence, type HostBridge, type JiraConnectionSettings, type UiPreferences } from '../host-bridge.js';
 import { DisclosureSection } from './DisclosureSection.js';
 import { EvidenceCard } from './EvidenceCard.js';
 import { jiraTransferKey, type JiraTransferStore } from './jira-transfers.js';
 import { ScreenshotEditorModal } from './ScreenshotEditorModal.js';
+import { StateView } from './StateView.js';
 
+/** "Bulgu özeti, test adımları": yalnız ilk öğe büyük harfle başlar. */
+const listFormat = (labels: string[]) => labels.map((label, index) => index ? label.toLocaleLowerCase('tr-TR') : label).join(', ');
 const PNG_PREFIX = 'data:image/png;base64,';
 const evidenceDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' });
 const formatNumber = new Intl.NumberFormat('tr-TR');
@@ -55,6 +58,8 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
   const [fileSelection, setFileSelection] = useState<{ bundleId: string; zip: boolean; txt: boolean } | null>(null);
   const [defectSelection, setDefectSelection] = useState<{ scope: string; issueKey: string } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [commentSelection, setCommentSelection] = useState<{ bundleId: string; checked: boolean } | null>(null);
+  const [commentPreviewOpen, setCommentPreviewOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'capture' | 'save' | null>(null);
   const [permissionNeeded, setPermissionNeeded] = useState(false);
@@ -73,6 +78,11 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
   const zipSizeKb = useMemo(() => active && findingPackage ? estimateExecutionZipKb(findingPackage) : 0, [active, findingPackage]);
   const preview = useMemo(() => active && previewOpen && findingPackage ? formatExecutionPackageSummary(findingPackage.draft) : '',
     [active, previewOpen, findingPackage]);
+  const commentFields = prefs.executionCommentFields;
+  const comment = useMemo(() => active && findingPackage ? formatExecutionComment(findingPackage, commentFields) : '',
+    [active, findingPackage, commentFields]);
+  // Seçili bilgiler varsayılan olarak yoruma girer; kaydedilen bulgu ikinci kez eklenmesin diye işaret kalkar
+  const includeComment = comment !== '' && (commentSelection?.bundleId !== findingPackage?.sanitized.id || commentSelection?.checked === true);
   const execution = ExecutionIssueIdSchema.safeParse(executionId);
   const lookupId = execution.success ? execution.data : undefined;
   const scenario = ExecutionIssueIdSchema.safeParse(scenarioId);
@@ -167,7 +177,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
   const includeDefect = Boolean(defectKey && defectSelection?.scope === defectScope && defectSelection.issueKey === defectKey);
 
   const canSave = connectionReady && hasPat === true && canUseRun
-    && (hasScreenshots || includeZip || includeTxt || includeDefect);
+    && (hasScreenshots || includeZip || includeTxt || includeComment || includeDefect);
   const needsPermission = permissionNeeded && Boolean(bridge.requestSitePermission);
 
   function selectFile(kind: ExecutionPackageFileKind, checked: boolean) {
@@ -228,6 +238,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
         // Sonuç listesini sunmayan eski ağ geçidi yalnızca düz PASS/FAIL değerini kabul eder.
         outcome: !selectedStatus ? 'keep' : statusesUnavailable ? selectedStatus : { status: selectedStatus },
         ...(includeDefect ? { defectKey } : {}),
+        ...(includeComment ? { comment } : {}),
         screenshots: screenshots.map((shot) => ({
           filename: shot.name, capturedOn: shot.capturedOn, data: shot.dataUrl?.slice(PNG_PREFIX.length),
         })),
@@ -249,6 +260,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
         ...checkedFiles.map(({ filename, contentType }) => ({
           label: contentType === 'application/zip' ? 'Bulgu paketi' : 'Okunur özet', status: statusOf(filename),
         })),
+        ...(evidence.comment ? [{ label: 'Koşum yorumu', status: result.commentStatus ?? 'unconfirmed' as const }] : []),
       ];
       const savedStatus = typeof result.outcome === 'object' ? result.outcome.status : result.outcome;
       const outcomeVerified = !selectedStatus || (savedStatus === selectedStatus && result.outcomeStatus === 'confirmed');
@@ -278,6 +290,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
       if (evidence.screenshots.length) recordedItems.push(`${evidence.screenshots.length} görüntü`);
       if (includeZip) recordedItems.push('bulgu paketi');
       if (includeTxt) recordedItems.push('okunur özet');
+      if (includeComment) recordedItems.push('koşum yorumu');
       const recorded = recordedItems.length > 1 ? `${recordedItems.slice(0, -1).join(', ')} ve ${recordedItems.at(-1)}` : recordedItems[0];
       setFeedback([
         ...(recorded ? [`${run} koşumunda ${recorded} kayıtlı.${status}`] : status ? [status.trim()] : []),
@@ -285,6 +298,7 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
       ]);
       setScreenshots([]);
       setFileSelection(null);
+      if (findingPackage) setCommentSelection({ bundleId: findingPackage.sanitized.id, checked: false });
       setDefectSelection(null);
       setOutcomeSelection(null);
     } catch (err) {
@@ -299,6 +313,23 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
       if (attemptedRun !== undefined) setRunStatus(undefined);
       setBusy(null);
     }
+  }
+
+  // Kancalardan sonra dönülür: bağlantı kurulunca form, yazılan taslakla geri gelir.
+  if (!supportsExecutionEvidence(bridge)) {
+    return <StateView variant="empty" title="Tarayıcı eklentisi gerekiyor" description="Koşuma kanıt eklemek için eklentiyi kullan." />;
+  }
+  if (!connectionReady || hasPat === false) {
+    return (
+      <StateView
+        variant="empty"
+        title="Jira bağlantısı gerekiyor"
+        description={prefs.jiraTarget !== 'data-center' ? 'Jira ortamını Data Center olarak seç.'
+          : connectionReady ? 'Jira erişim anahtarını ekle.' : 'Jira Data Center adresini ekle.'}
+        actionLabel={onOpenSettings && 'Jira ayarlarını aç'}
+        onAction={onOpenSettings}
+      />
+    );
   }
 
   const ids = [
@@ -418,6 +449,19 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
             />
             <span>Okunur özet (.txt)</span>
           </label>
+          <label className="qc-request-option">
+            <input
+              type="checkbox" className="qc-checkbox" checked={includeComment} disabled={!comment}
+              onChange={(event) => setCommentSelection({ bundleId: findingPackage.sanitized.id, checked: event.target.checked })}
+              aria-labelledby={`${fieldsId}-comment-label`} aria-describedby={`${fieldsId}-comment-fields`}
+            />
+            <span className="qc-minw-0">
+              <span id={`${fieldsId}-comment-label`}>Koşum yorumu</span>
+              <span className="qc-row-meta" id={`${fieldsId}-comment-fields`}>
+                {commentFields.length ? listFormat(commentFields.map((field) => EXECUTION_COMMENT_LABELS[field])) : 'Ayarlar’da bilgi seçilmedi'}
+              </span>
+            </span>
+          </label>
           {defectKey && defectScope && (
             <label className="qc-request-option">
               <input
@@ -434,16 +478,15 @@ export function ExecutionEvidenceView({ bridge, prefs, notify, findingPackage, t
           <DisclosureSection id={`${fieldsId}-preview`} title="Özeti önizle" open={previewOpen} onToggle={() => setPreviewOpen(!previewOpen)}>
             {previewOpen && <pre className="qc-code" role="region" aria-label="Maskelenmiş özet" tabIndex={0}>{preview}</pre>}
           </DisclosureSection>
-        </fieldset>
-      )}
-      {!connectionReady && <p className="qc-row-meta qc-m-0">Ayarlar bölümünde Jira Data Center bağlantısını kur.</p>}
-      {connectionReady && hasPat === false && (
-        <p className="qc-row-meta qc-m-0">
-          Kaydetmek için Jira erişim anahtarı gerekir.{' '}
-          {onOpenSettings && (
-            <button type="button" className="qc-text-link" onClick={onOpenSettings}>Ayarlar’dan bağlan</button>
+          {comment && (
+            <DisclosureSection
+              id={`${fieldsId}-comment-preview`} title="Yorumu önizle"
+              open={commentPreviewOpen} onToggle={() => setCommentPreviewOpen(!commentPreviewOpen)}
+            >
+              {commentPreviewOpen && <pre className="qc-code" role="region" aria-label="Maskelenmiş koşum yorumu" tabIndex={0}>{comment}</pre>}
+            </DisclosureSection>
           )}
-        </p>
+        </fieldset>
       )}
       {error && <p className="qc-field-error qc-m-0" role="alert">{error}</p>}
       {runsToCheck.length > 0 && (

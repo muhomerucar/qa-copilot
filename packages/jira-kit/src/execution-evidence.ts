@@ -19,6 +19,7 @@ export const ExecutionStatusesSchema = z.array(ExecutionStatusNameSchema).min(1)
 
 export const MAX_EXECUTION_EVIDENCE_BASE64_CHARS = 20 * 1024 * 1024;
 export const MAX_EXECUTION_EVIDENCE_TEXT_BYTES = 256 * 1024;
+export const MAX_EXECUTION_COMMENT_CHARS = 8_000;
 export const MAX_EXECUTION_TESTS = 2_000;
 const EVIDENCE_UUID_PATTERN = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const ExecutionEvidenceFilenameSchema = z.string().regex(new RegExp(String.raw`^qa-evidence-${EVIDENCE_UUID_PATTERN}\.png$`));
@@ -80,6 +81,8 @@ export type ExecutionEvidenceFile = z.infer<typeof ExecutionEvidenceFileSchema>;
 export const ExecutionEvidenceInputSchema = ExecutionRunIdsSchema.extend({
   outcome: ExecutionOutcomeSchema,
   defectKey: JiraIssueKeySchema.optional(),
+  /** Koşumun yorum alanına eklenecek metin; var olan yorumun yerine geçmez. */
+  comment: z.string().trim().min(1).max(MAX_EXECUTION_COMMENT_CHARS).optional(),
   screenshots: z.array(z.object({
     filename: ExecutionEvidenceFilenameSchema,
     capturedOn: z.string().date().optional(),
@@ -88,9 +91,9 @@ export const ExecutionEvidenceInputSchema = ExecutionRunIdsSchema.extend({
     ),
   }).strict()).max(MAX_BUNDLE_SCREENSHOTS),
   files: z.array(ExecutionEvidenceFileSchema).max(2).default([]),
-}).strict().refine(({ screenshots, files, defectKey }) => {
+}).strict().refine(({ screenshots, files, defectKey, comment }) => {
   const items = [...screenshots, ...files];
-  return (items.length > 0 || defectKey !== undefined) &&
+  return (items.length > 0 || defectKey !== undefined || comment !== undefined) &&
     items.reduce((total, item) => total + item.data.length, 0) <= MAX_EXECUTION_EVIDENCE_BASE64_CHARS &&
     new Set(items.map((item) => item.filename)).size === items.length;
 });
@@ -113,6 +116,7 @@ export const ExecutionEvidenceResultSchema = z.object({
     status: ExecutionVerificationSchema,
   }).optional(),
   outcomeStatus: ExecutionVerificationSchema.optional(),
+  commentStatus: ExecutionVerificationSchema.optional(),
   writeError: z.string().max(300).optional(),
 });
 export type ExecutionEvidenceResult = z.infer<typeof ExecutionEvidenceResultSchema>;

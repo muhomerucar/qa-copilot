@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, CircleHelp, Download, Upload, X } from 'lucide-react';
 import { TeamConfigSchema, type HostCount, type TeamConfig } from '@qa-copilot/core';
-import type { JiraUserIdentity } from '@qa-copilot/jira-kit';
+import { EXECUTION_COMMENT_FIELDS, type JiraUserIdentity } from '@qa-copilot/jira-kit';
 import { LLM_KEY_REQUIRED_CODE, PROVIDER_PRESETS, type LlmProviderId } from '@qa-copilot/llm-adapters';
+import { EXECUTION_COMMENT_LABELS } from '../execution-package.js';
 import { isJiraExportEnabled, supportsExecutionEvidence, type HostBridge, type LlmConnectionTarget, type UiPreferences } from '../host-bridge.js';
 import { switchLlmProvider } from '../llm-prefs.js';
 import { captureShortcutAriaLabel, captureShortcutLabel } from '../platform.js';
@@ -133,10 +134,6 @@ export function SettingsView({
   const [jiraFormOpen, setJiraFormOpen] = useState(false);
   const jiraEnabled = isJiraExportEnabled(prefs);
   const jiraShown = jiraEnabled || jiraFormOpen || connectingJira;
-  // Sekme, adres girilene kadar görünmez; varlığını yalnızca burası söyler.
-  const executionHint = supportsExecutionEvidence(bridge) && (
-    <div className="qc-row-meta">Koşum kanıtı sekmesi, Xray için Data Center adresiyle açılır.</div>
-  );
   const aiRequiresKey = PROVIDER_PRESETS[prefs.llmProvider].requiresApiKey;
 
   let connectionField: string | undefined;
@@ -722,7 +719,6 @@ export function SettingsView({
             <div className="qc-row-main">
               <h2 className="qc-row-title qc-m-0">Jira bağlantısı</h2>
               <div className="qc-row-meta">İsteğe bağlı. Bulguyu Jira&apos;ya aktarmak için bağla.</div>
-              {executionHint}
             </div>
             <button type="button" className="qc-btn qc-btn-sm" onClick={() => setJiraFormOpen(true)}>
               Jira&apos;yı bağla
@@ -778,8 +774,6 @@ export function SettingsView({
               />
             </div>
           </div>
-
-          {!connectingJira && executionHint}
 
           {prefs.jiraTarget === 'cloud' && (
             <div className="qc-two-col">
@@ -905,6 +899,37 @@ export function SettingsView({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {!connection && jiraEnabled && prefs.jiraTarget === 'data-center' && supportsExecutionEvidence(bridge) && (
+        <div className="qc-card" role="group" aria-labelledby="pref-comment-title">
+          <div className="qc-list-row">
+            <div className="qc-row-main">
+              <h2 className="qc-row-title qc-m-0" id="pref-comment-title">Koşum yorumu</h2>
+              <div className="qc-row-meta">Xray koşumunun yorum alanına eklenecek bilgiler.</div>
+            </div>
+          </div>
+          {EXECUTION_COMMENT_FIELDS.map((field) => {
+            const included = prefs.executionCommentFields.includes(field);
+            return (
+              <div className="qc-list-row" key={field}>
+                <div className="qc-row-main qc-row-title">{EXECUTION_COMMENT_LABELS[field]}</div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={EXECUTION_COMMENT_LABELS[field]}
+                  aria-checked={included}
+                  className="qc-switch"
+                  onClick={() => onChangePrefs({
+                    ...prefs,
+                    executionCommentFields: EXECUTION_COMMENT_FIELDS.filter((item) =>
+                      item === field ? !included : prefs.executionCommentFields.includes(item)),
+                  })}
+                />
+              </div>
+            );
+          })}
         </div>
       )}
 

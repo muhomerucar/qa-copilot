@@ -254,6 +254,7 @@ it('Xray’e giden TXT son kapıda ham kimlik bilgilerini kaybeder, sipariş num
   await client.saveExecutionEvidence({ executionId: 'QA-10', scenarioId: 'QA-20', outcome: 'keep', screenshots: [], files: [file] });
   expect(fetchImpl).toHaveBeenCalledTimes(3);
   const output = JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).evidences.add[0];
+  expect(output.contentType).toBe('text/plain;charset=utf-8');
   const grade = gradeXraySummaryNoPii(output, forbiddenRawStrings, orderNumber);
   expect(grade.passed, grade.reason).toBe(true);
 });

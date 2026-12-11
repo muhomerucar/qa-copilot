@@ -227,7 +227,7 @@ describe('Xray koşumuna bulgu paketi', () => {
       evidences: {
         add: [
           { filename: 'qa-copilot-paket 2026-12-08 (1) 12345678-1234-1234-1234-123456789015.zip', contentType: zip.contentType, data: zip.data },
-          { filename: 'qa-copilot-ozet 2026-12-08 (1) 12345678-1234-1234-1234-123456789016.txt', contentType: summary.contentType, data: summary.data },
+          { filename: 'qa-copilot-ozet 2026-12-08 (1) 12345678-1234-1234-1234-123456789016.txt', contentType: 'text/plain;charset=utf-8', data: Buffer.from('\uFEFFÖdeme tamamlanamadı.').toString('base64') },
         ],
       },
     });
@@ -250,7 +250,23 @@ describe('Xray koşumuna bulgu paketi', () => {
     const sent = Buffer.from(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).evidences.add[0].data, 'base64').toString();
     expect(sent).not.toContain(email);
     expect(sent).not.toContain(tckn);
-    expect(sent).toBe(`Müşteri [REDACTED:EMAIL_1], TCKN [REDACTED:TCKN_1], sipariş ${orderNumber}.`);
+    expect(sent).toBe(`\uFEFFMüşteri [REDACTED:EMAIL_1], TCKN [REDACTED:TCKN_1], sipariş ${orderNumber}.`);
+  });
+
+  it('TXT Türkçe karakterleri UTF-8 BOM ile gönderir ve BOM’u yinelemez', async () => {
+    const text = 'ğüşıİöç ĞÜŞIİÖÇ';
+    for (const source of [text, `\uFEFF${text}`]) {
+      const fetchImpl = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(run))
+        .mockResolvedValueOnce(new Response(null, { status: 200 }))
+        .mockResolvedValueOnce(Response.json({ ...run, evidences: [{ fileName: summary.filename }] }));
+      await client(fetchImpl).saveExecutionEvidence({ ...filesOnly, files: [{ ...summary, data: Buffer.from(source).toString('base64') }] });
+      const [added] = JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string).evidences.add;
+      expect(added.contentType).toBe('text/plain;charset=utf-8');
+      const bytes = Buffer.from(added.data, 'base64');
+      expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+      expect(bytes.subarray(3).toString('utf-8')).toBe(text);
+    }
   });
 
   it('maskeleme özeti 256 KB üzerine çıkarırsa Xray’e yazmaz', async () => {
@@ -286,7 +302,7 @@ describe('Xray koşumuna bulgu paketi', () => {
     });
     await jira.saveExecutionEvidence(filesOnly);
     expect(JSON.parse(fetchImpl.mock.calls[4]![1]!.body as string).evidences.add).toEqual([
-      expect.objectContaining({ contentType: 'text/plain' }),
+      expect.objectContaining({ contentType: 'text/plain;charset=utf-8' }),
     ]);
     await jira.saveExecutionEvidence(filesOnly);
     expect(fetchImpl).toHaveBeenCalledTimes(7);

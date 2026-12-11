@@ -50,6 +50,7 @@ import {
   type ExecutionTestsResult,
   type ExecutionVerification,
 } from './execution-evidence.js';
+import { encodeTextFile, UTF8_TEXT_MIME } from './text-file.js';
 import { bytesToBase64, stripImageMetadataFromDataUrl } from './image-metadata.js';
 import { JiraHttpError } from './jira-errors.js';
 
@@ -83,7 +84,11 @@ const XrayTestRunSchema = z.object({
   status: z.string(),
   evidences: z.array(z.object({ fileName: z.string() })).nullish(),
   defects: z.array(z.object({ key: JiraIssueKeySchema })).nullish(),
+  comment: z.unknown(),
 });
+const XrayCommentSchema = z.object({ raw: z.string().nullable() });
+/** Jira metin alanlarının varsayılan üst sınırı. */
+const MAX_JIRA_TEXT_CHARS = 32_767;
 const XrayStatusesSchema = z.array(z.object({ name: ExecutionStatusNameSchema })).min(1).max(1000);
 const XrayExecutionTestsSchema = z.array(z.object({
   key: JiraIssueKeySchema,
@@ -91,6 +96,9 @@ const XrayExecutionTestsSchema = z.array(z.object({
 })).max(MAX_EXECUTION_TESTS);
 const MAX_EXECUTION_TEST_PAGES = 40;
 const XRAY_API_PATH = '/rest/raven/1.0/api';
+
+/** Jira satır sonlarını CRLF'ye çevirebilir: karşılaştırma ve birleştirme tek biçimle yapılır. */
+const unixLines = (text: string) => text.replace(/\r\n?/g, '\n');
 
 function verificationStatus(found: boolean, observed: boolean): ExecutionVerification {
   if (found) return 'confirmed';
@@ -455,10 +463,22 @@ export class JiraRestClient {
     return run.data;
   }
 
+  /** Koşumun yorumu; hiç yoksa boş metin, okunamadıysa `null` (üzerine yazılmasın). */
+  private async readExecutionComment(run: z.infer<typeof XrayTestRunSchema>): Promise<string | null> {
+    const response = await this.fetchImpl(`${this.baseUrl}${XRAY_API_PATH}/testrun/${run.id}/comment`, {
+      headers: this.jsonHeaders(),
+    }).catch(() => null);
+    if (response?.status === 204 || response?.status === 404) {
+      return typeof run.comment === 'string' ? unixLines(run.comment) : '';
+    }
+    const parsed = XrayCommentSchema.safeParse(response?.ok ? await response.json().catch(() => null) : null);
+    return parsed.success ? unixLines(parsed.data.raw ?? '') : null;
+  }
+
   private async updateExecutionRun(
     executionKey: string,
     scenarioKey: string,
-    { outcome, screenshots, files, defectKey }: z.output<typeof ExecutionEvidenceInputSchema>,
+    { outcome, screenshots, files, defectKey, comment }: z.output<typeof ExecutionEvidenceInputSchema>,
   ): Promise<ExecutionEvidenceResult> {
     const run = await this.readExecutionRun(executionKey, scenarioKey);
 
@@ -469,11 +489,11 @@ export class JiraRestClient {
       if (contentType === 'text/plain') {
         const text = decodeExecutionEvidenceText(data);
         if (text === null) throw new ExecutionEvidenceError('Özet okunamadı. Paketi kontrol et.');
-        const bytes = new TextEncoder().encode(redactText(text).sanitized);
+        const bytes = encodeTextFile(redactText(text).sanitized);
         if (bytes.length > MAX_EXECUTION_EVIDENCE_TEXT_BYTES) {
           throw new ExecutionEvidenceError('Özet çok büyük. Uzun metinleri kısaltıp tekrar dene.');
         }
-        return { filename, contentType, data: bytesToBase64(bytes) };
+        return { filename, contentType: UTF8_TEXT_MIME, data: bytesToBase64(bytes) };
       }
       const prefix = 'data:image/png;base64,';
       return { filename, contentType: 'image/png', data: stripImageMetadataFromDataUrl(`${prefix}${data}`).slice(prefix.length) };
@@ -487,7 +507,20 @@ export class JiraRestClient {
     const shouldLinkDefect = defectKey !== undefined && !alreadyLinked;
     let verifiedRun: typeof run | null = run;
     let writeError: string | undefined;
-    if (add.length || shouldSetStatus || shouldLinkDefect) {
+    const addedComment = comment === undefined ? undefined : unixLines(redactText(comment).sanitized);
+    let currentComment = addedComment === undefined ? null : await this.readExecutionComment(run);
+    const commentRead = currentComment !== null;
+    let nextComment: string | undefined;
+    if (addedComment !== undefined) {
+      if (currentComment === null) writeError = 'Mevcut yorum okunamadı. Koşum yorumu eklenmedi.';
+      else if (!currentComment.includes(addedComment)) {
+        // PUT yorumu bütünüyle değiştirebilir: testçinin yazdığı metin korunur, yenisi sonuna eklenir
+        const merged = [currentComment.trimEnd(), addedComment].filter(Boolean).join('\n\n');
+        if (merged.length <= MAX_JIRA_TEXT_CHARS) nextComment = merged;
+        else writeError = 'Koşum yorumu dolu. Yeni yorum eklenmedi.';
+      }
+    }
+    if (add.length || shouldSetStatus || shouldLinkDefect || nextComment !== undefined) {
       const saved = await this.fetchImpl(`${this.baseUrl}${XRAY_API_PATH}/testrun/${run.id}`, {
         method: 'PUT',
         headers: this.jsonHeaders(),
@@ -495,12 +528,14 @@ export class JiraRestClient {
           ...(shouldSetStatus ? { status: requestedStatus } : {}),
           ...(add.length ? { evidences: { add } } : {}),
           ...(shouldLinkDefect ? { defects: { add: [defectKey] } } : {}),
+          ...(nextComment !== undefined ? { comment: nextComment } : {}),
         }),
       }).catch(() => null);
       if (saved && !saved.ok) writeError = `Koşum yazma isteği başarısız oldu (HTTP ${saved.status}).`;
       // Yanıt kaybolmuş olsa da yazma uygulanmış olabilir. Aynı koşumdan tekrar oku.
       const observed = await this.readExecutionRun(executionKey, scenarioKey).catch(() => null);
       verifiedRun = observed?.id === run.id ? observed : null;
+      if (nextComment !== undefined) currentComment = verifiedRun && await this.readExecutionComment(verifiedRun);
     }
 
     const observedFiles = verifiedRun?.evidences;
@@ -518,6 +553,10 @@ export class JiraRestClient {
       executionKey, scenarioKey, outcome, evidenceResults,
       ...(defectKey ? { defectResult: { issueKey: defectKey, status: defectStatus } } : {}),
       ...(requestedStatus !== undefined ? { outcomeStatus: verificationStatus(verifiedRun?.status === requestedStatus, verifiedRun !== null) } : {}),
+      // Okunamayan yoruma hiç yazılmadığı için eklenmediği kesindir
+      ...(addedComment !== undefined ? {
+        commentStatus: commentRead ? verificationStatus(currentComment?.includes(addedComment) ?? false, currentComment !== null) : 'missing' as const,
+      } : {}),
       ...(writeError ? { writeError } : {}),
     };
   }

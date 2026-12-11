@@ -33,7 +33,7 @@ const captureResult = {
 
 function setup(
   prefs: Partial<UiPreferences> = {},
-  hasPat = true,
+  hasPat: boolean | JiraHostBridge['hasSessionPat'] = true,
   initialBundle: EvidenceBundle | null = null,
   listExecutionTests?: JiraHostBridge['listExecutionTests'],
   statusBridge?: Pick<JiraHostBridge, 'listExecutionStatuses' | 'getExecutionRunStatus'>,
@@ -46,6 +46,7 @@ function setup(
       outcome: input.outcome,
       evidenceResults: [...input.screenshots, ...(input.files ?? [])].map(({ filename }) => ({ filename, status: 'confirmed' })),
       ...(input.outcome === 'keep' ? {} : { outcomeStatus: 'confirmed' }),
+      ...(input.comment ? { commentStatus: 'confirmed' as const } : {}),
       ...(input.defectKey ? { defectResult: { issueKey: input.defectKey, status: 'confirmed' } } : {}),
     }));
   const submitIssue = vi.fn<JiraHostBridge['submitIssue']>().mockResolvedValue({
@@ -61,7 +62,7 @@ function setup(
     loadPreferences: () => ({ ...DEFAULT_UI_PREFERENCES, jiraBaseUrl: 'https://jira.example.test', ...prefs }),
     copyText: vi.fn(), downloadBinary: vi.fn(), savePreferences: vi.fn(),
     jira: { saveExecutionEvidence, ...(listExecutionTests ? { listExecutionTests } : {}), ...statusBridge,
-      hasSessionPat: vi.fn().mockResolvedValue(hasPat), setSessionPat: vi.fn(), clearSessionPat: vi.fn(),
+      hasSessionPat: typeof hasPat === 'function' ? hasPat : vi.fn().mockResolvedValue(hasPat), setSessionPat: vi.fn(), clearSessionPat: vi.fn(),
       testConnection: vi.fn(), fetchCreateMeta: vi.fn(), submitIssue, retryArtifacts: vi.fn() },
   }} />);
   return { captureExecutionScreenshot, saveExecutionEvidence, submitIssue, requestSitePermission, startSession, unmount };
@@ -74,13 +75,29 @@ afterEach(() => {
 });
 
 it.each([
-  ['Jira adresi yokken', { jiraBaseUrl: '' }],
-  ['yalnızca Jira Cloud bağlıyken', { jiraTarget: 'cloud' as const }],
-])('%s koşum kanıtı sekmeleri görünmez; bulgu akışı tek odak kalır', (_case, prefs) => {
-  setup(prefs);
-  expect(screen.queryByRole('tablist', { name: 'Çalışma alanı' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('tab', { name: 'Koşum kanıtı' })).not.toBeInTheDocument();
+  ['Jira adresi yokken', { jiraBaseUrl: '' }, true, 'Jira Data Center adresini ekle.'],
+  ['yalnızca Jira Cloud bağlıyken', { jiraTarget: 'cloud' as const }, true, 'Jira ortamını Data Center olarak seç.'],
+  ['erişim anahtarı yokken', {}, false, 'Jira erişim anahtarını ekle.'],
+])('%s sekme görünür, eksik bağlantıyı söyler ve Jira ayarlarını açar', async (_case, prefs, hasPat, description) => {
+  const { saveExecutionEvidence } = setup(prefs, hasPat);
+  const user = userEvent.setup();
   expect(screen.getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
+  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  expect(await screen.findByText('Jira bağlantısı gerekiyor')).toBeVisible();
+  expect(screen.getByText(description)).toBeVisible();
+  expect(screen.queryByLabelText('Koşum kaydı')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Jira ayarlarını aç' }));
+  expect(await screen.findByRole('heading', { name: 'Jira bağlantısı' })).toBeVisible();
+  expect(screen.queryByRole('tablist', { name: 'Çalışma alanı' })).not.toBeInTheDocument();
+  expect(saveExecutionEvidence).not.toHaveBeenCalled();
+});
+
+it('web panelinde sekme görünür ve eklenti gerektiğini söyler', async () => {
+  render(<AppShell initialBundle={null} bridge={{ mode: 'web', copyText: vi.fn(), downloadBinary: vi.fn(),
+    loadPreferences: () => ({ ...DEFAULT_UI_PREFERENCES, jiraBaseUrl: 'https://jira.example.test' }), savePreferences: vi.fn() }} />);
+  await userEvent.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  expect(screen.getByText('Tarayıcı eklentisi gerekiyor')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Jira ayarlarını aç' })).not.toBeInTheDocument();
 });
 
 it('sekme değişiminde koşum taslağını korur ve yalnız düzenlenen görüntüyü gönderir', async () => {
@@ -186,18 +203,21 @@ it('belirsiz yükleme sonrası düzenleyince önceki koşumu gösterir ve yeni s
   expect(warning).toBeVisible();
 });
 
-it('erişim anahtarı yoksa kaydetmeden önce söyler ve Ayarlar’a götürür', async () => {
-  const { saveExecutionEvidence } = setup({}, false);
+it('erişim anahtarı düşerse taslak korunur; Ayarlar’dan dönünce form kaldığı yerden sürer', async () => {
+  const hasSessionPat = vi.fn().mockResolvedValue(true);
+  setup({}, hasSessionPat);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
-  expect(await screen.findByText(/Kaydetmek için Jira erişim anahtarı gerekir/)).toBeVisible();
-  await user.type(screen.getByLabelText('Koşum kaydı'), 'QA-10');
-  await user.type(screen.getByLabelText('Test kaydı'), 'QA-20');
+  await openExecutionWithIds(user);
   await user.click(screen.getByRole('button', { name: 'Ekran görüntüsü al' }));
-  expect(await screen.findByRole('button', { name: 'Koşuma kaydet' })).toBeDisabled();
-  expect(saveExecutionEvidence).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Ayarlar’dan bağlan' }));
-  expect(await screen.findByRole('heading', { name: 'Ayarlar' })).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Koşuma kaydet' })).toBeVisible();
+  hasSessionPat.mockResolvedValue(false);
+  await user.click(screen.getByRole('tab', { name: 'Bulgu kaydı' }));
+  await user.click(screen.getByRole('tab', { name: 'Koşum kanıtı' }));
+  await user.click(await screen.findByRole('button', { name: 'Jira ayarlarını aç' }));
+  hasSessionPat.mockResolvedValue(true);
+  await user.click(screen.getByRole('button', { name: /Ayarlar/ }));
+  expect(await screen.findByLabelText('Koşum kaydı')).toHaveValue('QA-10');
+  expect(screen.getByRole('button', { name: 'Koşuma kaydet' })).toBeVisible();
 });
 
 it('yalnız Xray’den gelen seçenekleri ve seçili koşumun mevcut sonucunu gösterir', async () => {
@@ -338,9 +358,10 @@ it('ulaşan paketi ve eksik özeti gösterir, yeniden denemeye izin verir', asyn
   await user.click(save);
   expect(await screen.findByText('Bulgu paketi kayıtlı.')).toBeVisible();
   expect(screen.getByText('Okunur özet eksik.')).toBeVisible();
+  expect(screen.getByText('Koşum yorumu doğrulanamadı.')).toBeVisible();
   expect(save).toBeEnabled();
   await user.click(save);
-  expect(await screen.findByText(/koşumunda bulgu paketi ve okunur özet kayıtlı/)).toBeVisible();
+  expect(await screen.findByText(/koşumunda bulgu paketi, okunur özet ve koşum yorumu kayıtlı/)).toBeVisible();
   expect(saveExecutionEvidence.mock.calls[1]?.[1].files?.map((file) => file.filename))
     .toEqual(saveExecutionEvidence.mock.calls[0]?.[1].files?.map((file) => file.filename));
 });
@@ -354,7 +375,10 @@ it('yalnız ZIP ile kaydeder, aynı içerikle yeniden dener ve düzenlenen bulgu
   const zip = within(group).getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' });
   const txt = within(group).getByRole('checkbox', { name: 'Okunur özet (.txt)' });
   const submit = screen.getByRole('button', { name: 'Koşuma kaydet' });
-  expect(within(group).getAllByRole('checkbox')).toHaveLength(2);
+  const comment = within(group).getByRole('checkbox', { name: 'Koşum yorumu' });
+  expect(within(group).getAllByRole('checkbox')).toEqual([zip, txt, comment]);
+  expect(comment).toBeChecked();
+  await user.click(comment);
   expect(zip).not.toBeChecked();
   expect(txt).not.toBeChecked();
   expect(group).toHaveTextContent(/\d+ hassas veri maskelendi/);
@@ -368,6 +392,7 @@ it('yalnız ZIP ile kaydeder, aynı içerikle yeniden dener ve düzenlenen bulgu
 
   const first = saveExecutionEvidence.mock.calls[0]![1];
   expect(first.screenshots).toEqual([]);
+  expect(first).not.toHaveProperty('comment');
   expect(first.files).toEqual([expect.objectContaining({
     filename: expect.stringMatching(/^qa-evidence-.*\.zip$/),
     contentType: 'application/zip',
@@ -387,6 +412,38 @@ it('yalnız ZIP ile kaydeder, aynı içerikle yeniden dener ve düzenlenen bulgu
   await user.click(submit);
   await waitFor(() => expect(saveExecutionEvidence).toHaveBeenCalledTimes(3));
   expect(saveExecutionEvidence.mock.calls[2]![1].files?.[0]?.filename).not.toBe(first.files?.[0]?.filename);
+});
+
+it('koşum yorumu yalnız seçilen bilgileri taşır, önizlemeyle aynıdır ve kaydedilince yinelenmez', async () => {
+  const { saveExecutionEvidence } = setup({ executionCommentFields: ['environment', 'steps'] }, true, {
+    ...createSampleEvidenceBundle(),
+    steps: [{ id: 's1', timestamp: '14:20:01', action: 'input', label: "E-posta alanına 'musteri@example.test' değeri girildi" }],
+  });
+  const user = userEvent.setup();
+  await openExecutionWithIds(user);
+  const box = screen.getByRole('checkbox', { name: 'Koşum yorumu' });
+  expect(box).toBeChecked();
+  expect(box).toHaveAccessibleDescription('Ortam ve tarayıcı, test adımları');
+  await user.click(screen.getByRole('button', { name: 'Yorumu önizle' }));
+  const preview = screen.getByRole('region', { name: 'Maskelenmiş koşum yorumu' }).textContent!;
+  expect(preview).toMatch(/^\*Ortam:\* .+\n\n\*Test adımları\*\n1\. E-posta alanına/);
+  expect(preview).not.toContain('musteri@example.test');
+  expect(preview).not.toMatch(/Bulgu:|Zaman:|hataları/);
+  await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
+  expect(await screen.findByText('QA-10 / QA-20 koşumunda koşum yorumu kayıtlı.')).toBeVisible();
+  expect(saveExecutionEvidence.mock.calls[0]?.[1]).toMatchObject({ comment: preview, screenshots: [] });
+  expect(box).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Koşuma kaydet' })).toBeDisabled();
+});
+
+it('Ayarlar’da hiç bilgi seçilmediyse yorum gönderilemez', async () => {
+  setup({ executionCommentFields: [] }, true, createSampleEvidenceBundle());
+  await openExecutionWithIds(userEvent.setup());
+  const box = screen.getByRole('checkbox', { name: 'Koşum yorumu' });
+  expect(box).toBeDisabled();
+  expect(box).not.toBeChecked();
+  expect(box).toHaveAccessibleDescription('Ayarlar’da bilgi seçilmedi');
+  expect(screen.queryByRole('button', { name: 'Yorumu önizle' })).not.toBeInTheDocument();
 });
 
 it('ZIP üretilmeden önce paket maskelidir ve iki çıktı da düzenlenen maskeli taslağı içerir', async () => {
@@ -412,7 +469,7 @@ it('ZIP üretilmeden önce paket maskelidir ve iki çıktı da düzenlenen maske
   await user.click(screen.getByRole('checkbox', { name: 'Maskelenmiş bulgu paketi (.zip)' }));
   await user.click(screen.getByRole('checkbox', { name: 'Okunur özet (.txt)' }));
   await user.click(screen.getByRole('button', { name: 'Koşuma kaydet' }));
-  expect(await screen.findByText(/koşumunda bulgu paketi ve okunur özet kayıtlı/)).toBeVisible();
+  expect(await screen.findByText(/koşumunda bulgu paketi, okunur özet ve koşum yorumu kayıtlı/)).toBeVisible();
 
   // ZIP'in kendi son kapısı ham paketi de maskeleyebilirdi. Girdiyi ayrıca denetle.
   const [source, draft, report, options] = vi.mocked(createEvidenceZip).mock.calls[0]!;
@@ -428,7 +485,8 @@ it('ZIP üretilmeden önce paket maskelidir ve iki çıktı da düzenlenen maske
   expect(entries['jira-wiki-markup.txt']).toBeDefined();
   const unzipped = Object.fromEntries(Object.entries(entries).map(([name, bytes]) => [name, Buffer.from(bytes).toString()]));
   const summary = Buffer.from(txt.data, 'base64').toString();
-  expect(summary).toBe(preview);
+  // BOM: Windows ve Xray görüntüleyicileri Türkçe karakterleri UTF-8 olarak okur
+  expect(summary).toBe(`\uFEFF${preview}`);
   expect(summary).toContain(draft.title);
   expect(unzipped['finding-report.txt']).toContain(draft.title);
   expect(unzipped['evidence-bundle-redacted.json']).toContain(orderNumber);

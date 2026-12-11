@@ -34,7 +34,7 @@ import {
   ResilientLlmClient,
   endpointCarriesCredential,
 } from '@qa-copilot/llm-adapters';
-import { isJiraExportEnabled, supportsExecutionEvidence, type HostBridge, type LlmConnectionTarget, type ReportSectionId, type UiPreferences } from './host-bridge.js';
+import { isJiraExportEnabled, type HostBridge, type LlmConnectionTarget, type ReportSectionId, type UiPreferences } from './host-bridge.js';
 import { llmPrefsFromTeamConfig } from './llm-prefs.js';
 import { isMacPlatform } from './platform.js';
 import { createSampleEvidenceBundle, generateSampleScreenshotDataUrl } from './sample-data.js';
@@ -129,12 +129,8 @@ export function AppShell({ bridge, initialBundle = null, splitNetworkDetails = f
   const workTabsId = useId();
   const [workView, setWorkView] = useState<WorkView>('finding');
   const [executionVisited, setExecutionVisited] = useState(false);
-  // Koşum kanıtı yalnızca Xray Data Center içindir: Jira DC adresi girilmeden sekmeler hiç görünmez (tek odak).
-  const executionEvidenceAvailable =
-    supportsExecutionEvidence(bridge) &&
-    prefs.jiraTarget === 'data-center' &&
-    isJiraExportEnabled(prefs);
-  const showWorkTabs = executionEvidenceAvailable && !showSettings;
+  // Sekmeler bağlantıdan bağımsız hep görünür; eksik Jira bağlantısını Koşum kanıtı ekranı söyler.
+  const showWorkTabs = !showSettings;
   const showExecutionView = showWorkTabs && workView === 'execution';
   const [bundle, setBundleUnchecked] = useState<EvidenceBundle | null>(initialBundle);
   const [inlineAlert, setInlineAlert] = useState<InlineAlertState | null>(null);

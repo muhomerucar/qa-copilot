@@ -75,25 +75,29 @@ describe('SettingsView — Jira bölümü', () => {
     expect(screen.queryByLabelText('Jira adresi')).toBeNull();
   });
 
-  it('eklentide Koşum kanıtı sekmesinin nasıl açıldığını söyler; sekmenin olmadığı web panelinde söylemez', async () => {
-    const hint = /Koşum kanıtı sekmesi, Xray için/;
-    setup();
-    expect(screen.queryByText(hint)).toBeNull();
-    cleanup();
-
+  it('koşum yorumu bilgileri anahtarla seçilir; yalnız Data Center bağlı eklentide görünür', async () => {
     const { bridge } = makeBridge();
     const extension = {
       ...bridge, mode: 'extension', captureExecutionScreenshot: vi.fn(), jira: { ...bridge.jira, saveExecutionEvidence: vi.fn() },
     } as unknown as HostBridge;
-    setup({}, false, undefined, extension);
-    expect(screen.getByText(hint)).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: "Jira'yı bağla" }));
-    expect(screen.getAllByText(hint)).toHaveLength(1);
+    const jiraBaseUrl = 'https://jira.example.test';
+    const { onChangePrefs } = setup({ jiraBaseUrl, executionCommentFields: ['summary', 'console'] }, false, undefined, extension);
+    const group = screen.getByRole('group', { name: 'Koşum yorumu' });
+    expect(within(group).getAllByRole('switch').map((item) => [item.getAttribute('aria-label'), item.getAttribute('aria-checked')])).toEqual([
+      ['Bulgu özeti', 'true'], ['Ortam ve tarayıcı', 'false'], ['Zaman damgası', 'false'],
+      ['Test adımları', 'false'], ['Ağ hataları', 'false'], ['Konsol hataları', 'true'],
+    ]);
+    await userEvent.click(within(group).getByRole('switch', { name: 'Test adımları' }));
+    expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ executionCommentFields: ['summary', 'steps', 'console'] }));
+    await userEvent.click(within(group).getByRole('switch', { name: 'Konsol hataları' }));
+    expect(onChangePrefs).toHaveBeenLastCalledWith(expect.objectContaining({ executionCommentFields: ['summary'] }));
     cleanup();
 
-    // Adres yazılırken satır yerinde kalır (düzen kaymaz)
-    setup({ jiraBaseUrl: 'https://jira.example.test' }, false, undefined, extension);
-    expect(screen.getByText(hint)).toBeVisible();
+    for (const [over, host] of [[{}, extension], [{ jiraBaseUrl, jiraTarget: 'cloud' }, extension], [{ jiraBaseUrl }, undefined]] as const) {
+      setup(over, false, undefined, host);
+      expect(screen.queryByRole('group', { name: 'Koşum yorumu' })).toBeNull();
+      cleanup();
+    }
   });
 
   it('"Jira bağlantısını kaldır" adresi ve bağlantı bilgilerini siler, oturum anahtarını temizler', async () => {

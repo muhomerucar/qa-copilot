@@ -1,3 +1,4 @@
+import { encodeTextFile } from './text-file.js';
 import { strToU8, zipSync } from 'fflate';
 import type { EvidenceBundle } from '@qa-copilot/core';
 import {
@@ -97,7 +98,7 @@ export function createEvidenceZip(
 
   const entries: Record<string, Uint8Array> = {
     'finding-report.md': strToU8(formatStandardMarkdown(gatedDraft)),
-    'finding-report.txt': strToU8(formatPlainText(gatedDraft)),
+    'finding-report.txt': encodeTextFile(formatPlainText(gatedDraft)),
     'finding-report.json': strToU8(formatFindingJson(gatedDraft)),
     'evidence-bundle-redacted.json': strToU8(
       JSON.stringify(
@@ -112,7 +113,7 @@ export function createEvidenceZip(
   };
 
   if (includeJira) {
-    entries['jira-wiki-markup.txt'] = strToU8(formatJiraWikiMarkup(gatedDraft));
+    entries['jira-wiki-markup.txt'] = encodeTextFile(formatJiraWikiMarkup(gatedDraft));
   }
 
   if (gatedBundle.networkErrors.length > 0) {
@@ -125,7 +126,7 @@ export function createEvidenceZip(
     const logText = gatedBundle.consoleErrors
       .map((c) => `[${c.timestamp}] [${c.level.toUpperCase()}] ${c.message}${c.stack ? `\n${c.stack}` : ''}`)
       .join('\n\n');
-    entries['console-logs-redacted.txt'] = strToU8(logText);
+    entries['console-logs-redacted.txt'] = encodeTextFile(logText);
   }
 
   let shotIdx = 0;

@@ -40,7 +40,7 @@ async function measureExecutionLayout(panel: Page, capture?: (width: number, the
   }
 }
 
-test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında taşmaz', async () => {
+test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında taşmaz', async ({}, testInfo) => {
   test.setTimeout(60_000);
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-copilot-execution-'));
   // Ortak yardımcı: test bitince eklentinin Hatalar listesi ve panel konsolu boş olmalı
@@ -53,13 +53,26 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${new URL(worker.url()).host}/sidepanel.html`);
     await panel.bringToFront();
-    // Jira Data Center adresi yokken sekmeler hiç çizilmez (tek odak)
+    // Sekme Jira bağlantısı olmadan da görünür; eksiği söyler ve doğrudan Jira ayarlarını açar
     await expect(panel.getByRole('button', { name: 'Kaydı başlat' })).toBeVisible();
-    await expect(panel.getByRole('tablist', { name: 'Çalışma alanı' })).toHaveCount(0);
-    await panel.evaluate(() => localStorage.setItem(
-      'qa-copilot:ext-prefs:v1',
-      JSON.stringify({ jiraTarget: 'data-center', jiraBaseUrl: 'https://jira.example.test' }),
-    ));
+    await panel.getByRole('tab', { name: 'Koşum kanıtı' }).click();
+    for (const theme of ['light', 'dark']) {
+      await panel.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+      for (const width of [320, 420, 1280]) {
+        await panel.setViewportSize({ width, height: 780 });
+        await expect(panel.getByText('Jira Data Center adresini ekle.')).toBeVisible();
+        expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        expect((await analyzeSettled(panel)).violations).toEqual([]);
+        await panel.screenshot({ path: testInfo.outputPath(`kosum-bos-${width}-${theme}.png`), animations: 'disabled' });
+      }
+    }
+    await panel.getByRole('button', { name: 'Jira ayarlarını aç' }).click();
+    await expect(panel.getByLabel('Jira adresi')).toBeFocused();
+    await panel.evaluate(async () => {
+      const conn = { target: 'data-center', baseUrl: 'https://jira.example.test' };
+      localStorage.setItem('qa-copilot:ext-prefs:v1', JSON.stringify({ jiraTarget: conn.target, jiraBaseUrl: conn.baseUrl }));
+      await chrome.runtime.sendMessage({ type: 'JIRA_SET_PAT', pat: 'xray-layout-test', conn });
+    });
     await panel.reload();
     const finding = panel.getByRole('tab', { name: 'Bulgu kaydı' });
     const execution = panel.getByRole('tab', { name: 'Koşum kanıtı' });
@@ -69,9 +82,11 @@ test('koşum kanıtı sekmesi klavyeyle açılır ve 320–1280px aralığında 
     const form = panel.getByRole('tabpanel', { name: 'Koşum kanıtı' });
     const executionId = form.getByLabel('Koşum kaydı');
     const scenarioId = form.getByLabel('Test kaydı');
-    await executionId.fill('QA-100');
-    await scenarioId.fill('QA-101');
     await expect(form.getByLabel('Koşum sonucu')).toBeDisabled();
+    await executionId.fill('QA-100');
+    // Örnek Jira adresi erişilemez: liste okunamayınca test anahtarı elle girilir
+    await expect(form.getByText('Test listesi alınamadı. Test anahtarını gir.')).toBeVisible();
+    await scenarioId.fill('QA-101');
 
     const capture = form.getByRole('button', { name: 'Ekran görüntüsü al' });
     await capture.click();
@@ -132,10 +147,10 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçt
   const jiraOrigin = 'https://xray-status.example.test';
   const xray = '/rest/raven/1.0/api';
   const runs = new Map([
-    ['QA-125', { id: 42, status: 'TODO', evidences: [] as Array<{ fileName: string }> }],
-    ['QA-126', { id: 43, status: 'FAIL', evidences: [] as Array<{ fileName: string }> }],
+    ['QA-125', { id: 42, status: 'TODO', comment: '', evidences: [] as Array<{ fileName: string }> }],
+    ['QA-126', { id: 43, status: 'FAIL', comment: '', evidences: [] as Array<{ fileName: string }> }],
   ]);
-  const updates: Array<{ id: number; status?: string; evidences: { add: Array<{ filename: string; contentType: string }> } }> = [];
+  const updates: Array<{ id: number; status?: string; comment?: string; evidences: { add: Array<{ filename: string; contentType: string }> } }> = [];
   let denyCatalog = false;
   let context: BrowserContext | undefined;
   try {
@@ -175,12 +190,15 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçt
         expect(run).toBeDefined();
         return route.fulfill({ json: { ...run, testExecKey: 'QA-120', testKey } });
       }
+      const commentRun = [...runs.values()].find(({ id }) => url.pathname === `${xray}/testrun/${id}/comment`);
+      if (commentRun) return route.fulfill({ json: { raw: commentRun.comment, rendered: '' } });
       if (request.method() === 'PUT') {
         const run = [...runs.values()].find(({ id }) => url.pathname === `${xray}/testrun/${id}`)!;
         expect(run).toBeDefined();
         const update = request.postDataJSON() as Omit<(typeof updates)[number], 'id'>;
         updates.push({ ...update, id: run.id });
         run.status = update.status ?? run.status;
+        run.comment = update.comment ?? run.comment;
         run.evidences.push(...update.evidences.add.map(({ filename }) => ({ fileName: filename })));
         return route.fulfill({ status: 200 });
       }
@@ -198,6 +216,23 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçt
     await panel.getByLabel('Kişisel Erişim Anahtarı (PAT)', { exact: true }).fill('xray-status-test');
     await panel.getByRole('button', { name: 'Bağlantıyı test et' }).click();
     await expect(panel.getByText(/Oturumda aktif/)).toBeVisible();
+    // Koşum yorumu bilgileri Ayarlar'da seçilir; seçim hemen saklanır
+    const commentSettings = panel.getByRole('group', { name: 'Koşum yorumu' });
+    for (const name of ['Zaman damgası', 'Konsol hataları', 'Ağ hataları']) await commentSettings.getByRole('switch', { name }).click();
+    for (const theme of ['light', 'dark']) {
+      await panel.evaluate((value) => document.documentElement.setAttribute('data-theme', value), theme);
+      for (const width of [320, 420, 1280]) {
+        await panel.setViewportSize({ width, height: 780 });
+        expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await commentSettings.scrollIntoViewIfNeeded();
+        await commentSettings.screenshot({ path: testInfo.outputPath(`yorum-ayari-${width}-${theme}.png`), animations: 'disabled' });
+      }
+    }
+    expect((await analyzeSettled(panel)).violations).toEqual([]);
+    await panel.reload();
+    await settings.click();
+    await expect(commentSettings.getByRole('switch', { name: 'Konsol hataları' })).not.toBeChecked();
+    await expect(commentSettings.getByRole('switch', { name: 'Test adımları' })).toBeChecked();
     await settings.click();
 
     const executionTab = panel.getByRole('tab', { name: 'Koşum kanıtı' });
@@ -218,7 +253,10 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçt
       path: testInfo.outputPath(`xray-statuler-${width}-${theme}.png`), animations: 'disabled', fullPage: true,
     }));
     await save.click();
-    await expect(form.getByRole('status')).toContainText('Sonuç “Blocked/QA” olarak kaydedildi.');
+    await expect(form.getByRole('status')).toContainText('okunur özet ve koşum yorumu kayıtlı. Sonuç “Blocked/QA” olarak kaydedildi.');
+    await expect(form.getByRole('checkbox', { name: 'Koşum yorumu' })).not.toBeChecked();
+    expect(updates[0]?.comment).toMatch(/^\*Bulgu:\* [\s\S]+\*Ortam:\* [\s\S]+\*Test adımları\*\n1\. /);
+    expect(updates[0]?.comment).not.toMatch(/Zaman:|hataları/);
     await expect(form.getByText('Mevcut sonuç “Blocked/QA”')).toBeVisible();
     expect(updates).toHaveLength(1);
     expect(updates[0]).toMatchObject({ id: 42, status: 'Blocked/QA' });
@@ -241,7 +279,7 @@ test('Xray statü kataloğu ve mevcut sonuç görünür, katalog kesilince Geçt
     await expect(form.getByRole('status')).toContainText('QA-120 / QA-126 koşumunda okunur özet kayıtlı.');
     await expect(form.getByText('Mevcut sonuç “Başarısız (FAIL)”')).toBeVisible();
     expect(updates).toHaveLength(2);
-    expect(updates[1]).toMatchObject({ id: 43, evidences: { add: [{ contentType: 'text/plain' }] } });
+    expect(updates[1]).toMatchObject({ id: 43, evidences: { add: [{ contentType: 'text/plain;charset=utf-8' }] } });
     expect(updates[1]).not.toHaveProperty('status');
     expect(runs.get('QA-126')?.status).toBe('FAIL');
 
@@ -269,7 +307,9 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
   const uploads: Array<{
     evidences: { add: Array<{ filename: string; contentType: string; data: string }> };
     defects?: { add: string[] };
+    comment?: string;
   }> = [];
+  let runComment = 'Elle yazılan not';
   const attached: Array<{ fileName: string }> = [];
   const defects: Array<{ key: string }> = [];
   let createdIssues = 0;
@@ -344,9 +384,11 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
         expect(Object.fromEntries(url.searchParams)).toEqual({ testExecIssueKey: 'QA-120', testIssueKey: 'QA-125' });
         return route.fulfill({ json: { id: 42, testExecKey: 'QA-120', testKey: 'QA-125', status: 'TODO', evidences: attached, defects } });
       }
+      if (url.pathname === `${xrayPath}/42/comment`) return route.fulfill({ json: { raw: runComment, rendered: '' } });
       if (url.pathname === `${xrayPath}/42` && request.method() === 'PUT') {
         const update = request.postDataJSON() as (typeof uploads)[number];
         uploads.push(update);
+        runComment = update.comment ?? runComment;
         const applied = uploads.length === 1
           ? update.evidences.add.filter((entry) => entry.contentType === 'application/zip')
           : update.evidences.add;
@@ -407,6 +449,9 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
     const save = form.getByRole('button', { name: 'Koşuma kaydet' });
     const link = form.getByRole('checkbox', { name: 'Jira bulgusunu koşuma bağla' });
     await expect(link).not.toBeChecked();
+    const comment = group.getByRole('checkbox', { name: 'Koşum yorumu' });
+    await expect(comment).toBeChecked();
+    await comment.uncheck();
     await expect(save).toBeDisabled();
     await form.getByRole('button', { name: 'Özeti önizle' }).click();
     const preview = form.getByRole('region', { name: 'Maskelenmiş özet' });
@@ -418,6 +463,7 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
     await zip.check();
     await txt.check();
     await link.check();
+    await comment.check();
     await expect(save).toBeEnabled();
     await expect(form.locator('.qc-btn-primary')).toHaveAccessibleName('Koşuma kaydet');
     await expect(panel.locator('.qc-toast')).toHaveCount(0);
@@ -442,13 +488,18 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
     await expect.poll(() => panel.evaluate(() => window.scrollY)).toBe(0);
     await panel.screenshot({ path: testInfo.outputPath('kosum-kaniti-kismi-dogrulama.png'), animations: 'disabled', fullPage: true });
     await save.click();
-    await expect(form.getByRole('status')).toContainText('bulgu paketi ve okunur özet kayıtlı');
+    await expect(form.getByRole('status')).toContainText('bulgu paketi, okunur özet ve koşum yorumu kayıtlı');
     expect(uploads).toHaveLength(2);
-    expect(uploads[1]?.evidences.add.map((entry) => entry.contentType)).toEqual(['text/plain']);
+    expect(uploads[1]?.evidences.add.map((entry) => entry.contentType)).toEqual(['text/plain;charset=utf-8']);
     expect(uploads[1]?.defects).toBeUndefined();
+    // Testçinin Xray'de yazdığı yorum korunur; yeniden denemede yorum yinelenmez
+    expect(uploads[0]?.comment).toMatch(/^Elle yazılan not\n\n\*Bulgu:\*/);
+    expect(uploads[0]?.comment).toContain('api/checkout: 500');
+    expect(uploads[0]?.comment).not.toContain(email);
+    expect(uploads[1]).not.toHaveProperty('comment');
     expect(createdIssues).toBe(1);
     const archive = entries.find((entry) => entry.contentType === 'application/zip')!;
-    const summary = entries.find((entry) => entry.contentType === 'text/plain')!;
+    const summary = entries.find((entry) => entry.contentType.startsWith('text/plain'))!;
     expect(archive.filename).toMatch(/^qa-copilot-paket .*\.zip$/);
     expect(archive.data.startsWith('UEsDB')).toBe(true);
     expect(summary.filename).toMatch(/^qa-copilot-ozet .*\.txt$/);
@@ -459,7 +510,7 @@ test('gerçek eklenti koşumdan test seçer, maskelenmiş özeti ve Jira bulgusu
     expect(json).toContain('api/checkout');
     expect(json).toContain('[REDACTED:EMAIL_');
     const readable = Buffer.from(summary.data, 'base64').toString();
-    expect(readable).toBe(previewText);
+    expect(readable).toBe(`\uFEFF${previewText}`);
     expect(readable).toContain('Ödemeyi tamamla');
     expect(readable).toContain('500');
     for (const entry of [readable, ...Object.values(contents).map((bytes) => Buffer.from(bytes).toString())]) {

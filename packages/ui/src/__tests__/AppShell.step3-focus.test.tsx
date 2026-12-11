@@ -143,8 +143,8 @@ describe('Adım 3: görünüm ile kopyalama biçimi ayrıdır (Temel 1: seçim y
   it('sekme yoktur; biçim değişince düzenleme alanları yerinde kalır ve alt çubuk o biçimi kopyalar', async () => {
     const user = await openStep3();
     await user.click(formatToggle());
-    expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.queryByRole('tab')).toBeNull();
+    // Çalışma alanı sekmeleri dışında sekme yok
+    expect(screen.getByRole('tablist')).toHaveAccessibleName('Çalışma alanı');
     for (const name of ['Düz metin', 'JSON', 'Markdown']) {
       await user.click(within(screen.getByRole('group', { name: 'Kopyalama biçimi' })).getByRole('button', { name }));
       expect(screen.getByLabelText('Beklenen'), `${name}: Beklenen`).toBeInTheDocument();
