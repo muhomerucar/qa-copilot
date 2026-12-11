@@ -17,6 +17,9 @@ import {
 } from './formatters.js';
 import type { BugDraft } from './schemas.js';
 
+/** Arşivin baytları saate bağlı olmasın (ZIP tarihi 1980'den başlar, yerel saattir). */
+const ZIP_MTIME = new Date(2000, 0, 1);
+
 function decodeBase64DataUrl(dataUrl: string): Uint8Array | null {
   const commaIdx = dataUrl.indexOf(',');
   if (commaIdx === -1) return null;
@@ -68,6 +71,32 @@ function uniqueEntryName(existing: Record<string, unknown>, path: string): strin
   }
 }
 
+/** Görsellerin verisi arşivde ayrı dosyadır; paket JSON'una yazılmaz. */
+function bundleJson(bundle: EvidenceBundle): Uint8Array {
+  return strToU8(
+    JSON.stringify(
+      {
+        ...bundle,
+        files: bundle.files.map(({ dataUrl: _omit, highlightLayer: _layer, ...rest }) => rest),
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+function addLogEntries(entries: Record<string, Uint8Array>, bundle: EvidenceBundle): void {
+  if (bundle.networkErrors.length > 0) {
+    entries['network-errors-redacted.json'] = strToU8(JSON.stringify(bundle.networkErrors, null, 2));
+  }
+  if (bundle.consoleErrors.length > 0) {
+    const logText = bundle.consoleErrors
+      .map((c) => `[${c.timestamp}] [${c.level.toUpperCase()}] ${c.message}${c.stack ? `\n${c.stack}` : ''}`)
+      .join('\n\n');
+    entries['console-logs-redacted.txt'] = encodeTextFile(logText);
+  }
+}
+
 /**
  * Maskelenmiş kanıt paketini araç-agnostik çekirdek bulgu dosyalarıyla
  * (finding-report.md, finding-report.txt, finding-report.json, görsel, loglar, denetim özeti)
@@ -100,34 +129,14 @@ export function createEvidenceZip(
     'finding-report.md': strToU8(formatStandardMarkdown(gatedDraft)),
     'finding-report.txt': encodeTextFile(formatPlainText(gatedDraft)),
     'finding-report.json': strToU8(formatFindingJson(gatedDraft)),
-    'evidence-bundle-redacted.json': strToU8(
-      JSON.stringify(
-        {
-          ...gatedBundle,
-          files: gatedBundle.files.map(({ dataUrl: _omit, highlightLayer: _layer, ...rest }) => rest),
-        },
-        null,
-        2,
-      ),
-    ),
+    'evidence-bundle-redacted.json': bundleJson(gatedBundle),
   };
 
   if (includeJira) {
     entries['jira-wiki-markup.txt'] = encodeTextFile(formatJiraWikiMarkup(gatedDraft));
   }
 
-  if (gatedBundle.networkErrors.length > 0) {
-    entries['network-errors-redacted.json'] = strToU8(
-      JSON.stringify(gatedBundle.networkErrors, null, 2),
-    );
-  }
-
-  if (gatedBundle.consoleErrors.length > 0) {
-    const logText = gatedBundle.consoleErrors
-      .map((c) => `[${c.timestamp}] [${c.level.toUpperCase()}] ${c.message}${c.stack ? `\n${c.stack}` : ''}`)
-      .join('\n\n');
-    entries['console-logs-redacted.txt'] = encodeTextFile(logText);
-  }
+  addLogEntries(entries, gatedBundle);
 
   let shotIdx = 0;
   for (const file of gatedBundle.files) {
@@ -153,4 +162,46 @@ export function createEvidenceZip(
   );
 
   return zipSync(entries, { level: 6 });
+}
+
+export interface RetestZipInput {
+  issueKey: string;
+  testedAt: string;
+  /** Yalnız testçinin seçtiği günlükler; ekran görüntüleri Jira'ya ayrı ek olarak gider. */
+  bundle: EvidenceBundle;
+  redactionOptions?: RedactionOptions | undefined;
+}
+
+/**
+ * Yeniden test günlükleri (docs/18 §3): okunur özet, ağ istekleri, konsol ve maskelenmiş paket.
+ * Sonuç ve not yalnız yorumda durur; aynı seçim hep aynı baytları üretir, böylece yeniden deneme ikinci bir ek oluşturmaz.
+ */
+export function createRetestZip({ issueKey, testedAt, bundle, redactionOptions }: RetestZipInput): Uint8Array {
+  const { sanitized, report } = redactEvidenceBundle(
+    { ...bundle, files: [] },
+    { ...redactionOptions, reportPreviouslyMasked: true },
+  );
+  const { steps, networkErrors, networkRequests = [], consoleErrors, environment } = sanitized;
+  const section = (title: string, lines: string[]) => (lines.length > 0 ? `\n\n${title}\n${lines.join('\n')}` : '');
+  const summary = [
+    `Yeniden test: ${issueKey}`,
+    `Zaman: ${testedAt}`,
+    ...(environment.url ? [`Sayfa: ${environment.url}`] : []),
+  ].join('\n')
+    + section('Adımlar', steps.map((step, i) => `${i + 1}. ${step.label}`))
+    + section('Ağ istekleri', [...networkErrors, ...networkRequests]
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      .map((entry) => `${entry.method} ${entry.url}: ${entry.status || 'ağ hatası'}`))
+    + section('Konsol', consoleErrors.map((entry) => entry.message));
+
+  const entries: Record<string, Uint8Array> = {
+    'yeniden-test-ozeti.txt': encodeTextFile(`${redactText(summary, redactionOptions).sanitized}\n`),
+    'evidence-bundle-redacted.json': bundleJson(sanitized),
+  };
+  addLogEntries(entries, sanitized);
+  if (networkRequests.length > 0) {
+    entries['network-requests-redacted.json'] = strToU8(JSON.stringify(networkRequests, null, 2));
+  }
+  entries['redaction-audit.json'] = strToU8(JSON.stringify(report, null, 2));
+  return zipSync(entries, { level: 6, mtime: ZIP_MTIME });
 }

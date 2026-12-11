@@ -5,6 +5,7 @@ import { redactEvidenceBundle } from '@qa-copilot/redaction';
 import {
   buildDraftFromBundle,
   createEvidenceZip,
+  createRetestZip,
   stripImageMetadata,
   stripImageMetadataFromDataUrl,
 } from '../index.js';
@@ -241,5 +242,73 @@ describe('createEvidenceZip — son kapı ve güvenli dosya adları', () => {
     expect(allText).not.toContain('key-opaque-42');
     expect(allText).not.toContain('harSecret88');
     expect(allText).toContain('application/json');
+  });
+});
+
+describe('yeniden test günlükleri (.zip)', () => {
+  const tckn = '10000000146';
+  const orderNo = '10000000147';
+  const retestBundle: EvidenceBundle = {
+    id: 'b-retest',
+    createdAt: '2026-12-11T13:40:00.000Z',
+    channel: 'web',
+    environment: { platform: 'web', browser: 'Chrome 143', url: 'https://shop.example.test/checkout' },
+    steps: [{ id: 's1', timestamp: '2026-12-11T13:40:01.000Z', action: 'click', label: `Müşteri ${tckn}, sipariş ${orderNo} satırı` }],
+    networkErrors: [{ id: 'n1', timestamp: '2026-12-11T13:40:03.000Z', method: 'GET', url: 'https://shop.example.test/api/sepet', status: 0 }],
+    networkRequests: [{
+      id: 'r1', timestamp: '2026-12-11T13:40:02.000Z', method: 'POST', url: 'https://shop.example.test/api/kupon', status: 200,
+      responseBody: JSON.stringify({ email: 'ali.veli@example.com' }),
+    }],
+    consoleErrors: [{ id: 'c1', timestamp: '2026-12-11T13:40:04.000Z', level: 'error', message: 'Sepet hesaplanamadı' }],
+    files: [{ id: 'f1', name: 'x.png', kind: 'screenshot', mimeType: 'image/png', sizeBytes: 4, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }],
+    noiseFilteredCount: 0,
+  };
+  const input = { issueKey: 'QA-412', testedAt: '2026-12-11T13:41:00.000Z', bundle: retestBundle };
+
+  it('yalnız maskelenmiş günlükleri içerir; bulgu raporu ve görüntü girmez', () => {
+    const entries = unzipSync(createRetestZip(input));
+    expect(Object.keys(entries).sort()).toEqual([
+      'console-logs-redacted.txt',
+      'evidence-bundle-redacted.json',
+      'network-errors-redacted.json',
+      'network-requests-redacted.json',
+      'redaction-audit.json',
+      'yeniden-test-ozeti.txt',
+    ]);
+    const all = Object.values(entries).map((bytes) => strFromU8(bytes)).join('\n');
+    expect(all).not.toContain(tckn);
+    expect(all).not.toContain('ali.veli@example.com');
+    expect(all).not.toContain('iVBORw0KGgo');
+    expect(all).toContain(orderNo);
+    expect(strFromU8(entries['yeniden-test-ozeti.txt']!).replace('\uFEFF', '').split('\n')).toEqual([
+      'Yeniden test: QA-412',
+      'Zaman: 2026-12-11T13:41:00.000Z',
+      'Sayfa: https://shop.example.test/checkout',
+      '',
+      'Adımlar',
+      `1. Müşteri [REDACTED:TCKN_1], sipariş ${orderNo} satırı`,
+      '',
+      'Ağ istekleri',
+      'POST https://shop.example.test/api/kupon: 200',
+      'GET https://shop.example.test/api/sepet: ağ hatası',
+      '',
+      'Konsol',
+      'Sepet hesaplanamadı',
+      '',
+    ]);
+    expect(JSON.parse(strFromU8(entries['redaction-audit.json']!)).totalRedactions).toBeGreaterThan(0);
+  });
+
+  it('seçilmeyen tür için dosya yazmaz; zaten maskeli paketi değiştirmez', () => {
+    const { sanitized } = redactEvidenceBundle({ ...retestBundle, networkErrors: [], networkRequests: [], consoleErrors: [] });
+    const entries = unzipSync(createRetestZip({ ...input, bundle: sanitized }));
+    expect(Object.keys(entries).sort()).toEqual(['evidence-bundle-redacted.json', 'redaction-audit.json', 'yeniden-test-ozeti.txt']);
+    expect(JSON.parse(strFromU8(entries['evidence-bundle-redacted.json']!)).steps).toEqual(sanitized.steps);
+  });
+
+  it('aynı seçim hep aynı baytları üretir: yeniden deneme ikinci ek oluşturmaz', async () => {
+    const first = createRetestZip(input);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(Buffer.from(createRetestZip(input)).equals(Buffer.from(first))).toBe(true);
   });
 });

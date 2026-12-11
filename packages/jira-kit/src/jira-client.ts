@@ -1315,6 +1315,7 @@ export class JiraRestClient {
       allowStatusMismatch,
       comment,
       screenshots,
+      logs,
       commentAttempted,
     } = parsed.data;
 
@@ -1346,7 +1347,7 @@ export class JiraRestClient {
       });
     }
 
-    if (screenshots.length > 0 && issue.permissions?.createAttachments?.havePermission === false) {
+    if ((screenshots.length > 0 || logs) && issue.permissions?.createAttachments?.havePermission === false) {
       const label = issue.permissions.createAttachments.name || issue.permissions.createAttachments.key;
       return RetestSubmitResultSchema.parse({
         status: 'failed',
@@ -1381,6 +1382,15 @@ export class JiraRestClient {
         sizeBytes: bytes.byteLength,
       };
     });
+    if (logs) {
+      attachments.push({
+        id: logs.filename,
+        filename: logs.filename,
+        mimeType: 'application/zip',
+        base64Content: logs.data,
+        sizeBytes: decodeBase64ToBytes(logs.data).byteLength,
+      });
+    }
 
     if (attachments.length > 0 && issue.attachmentMeta && !issue.attachmentMeta.enabled) {
       return RetestSubmitResultSchema.parse({
@@ -1428,7 +1438,7 @@ export class JiraRestClient {
           issueUrl,
           attachmentResults,
           commentStatus: 'missing',
-          errorMessage: (firstErr ?? 'Bazı ekran görüntüleri yüklenemedi; yorum eklenmedi.').slice(0, 500),
+          errorMessage: (firstErr ?? 'Bazı ekler yüklenemedi; yorum eklenmedi.').slice(0, 500),
         });
       }
     }

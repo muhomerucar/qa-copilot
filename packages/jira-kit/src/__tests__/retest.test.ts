@@ -6,6 +6,7 @@ import {
   RetestStatusCatalogSchema,
   RetestSubmitInputSchema,
   RetestSubmitResultSchema,
+  retestLogsFilename,
   retestMarker,
   retestScreenshotFilename,
 } from '../index.js';
@@ -117,5 +118,26 @@ describe('Yeniden test Zod sözleşmeleri', () => {
       commentStatus: 'missing',
       errorMessage: 'Ek yüklenemedi',
     }).attachmentResults).toHaveLength(2);
+  });
+
+  it('günlük .zip\'i yalnız bu yeniden testin adıyla ve zip olarak kabul edilir', () => {
+    const base = {
+      retestId: 'a1b2c3',
+      issueKey: 'QA-412',
+      outcome: 'fixed' as const,
+      comment: '*Yeniden test: Düzelmiş*',
+      screenshots: [],
+    };
+    const logs = { filename: retestLogsFilename('a1b2c3'), data: 'UEsDBBQA' };
+    expect(RetestSubmitInputSchema.safeParse({ ...base, logs }).success).toBe(true);
+    for (const bad of [
+      { ...logs, filename: 'yeniden-test-d4e5f6.zip' },
+      { ...logs, filename: '../gizli.zip' },
+      { ...logs, data: png },
+      { ...logs, data: 'UEsDBB' },
+      { ...logs, fazla: true },
+    ]) {
+      expect(RetestSubmitInputSchema.safeParse({ ...base, logs: bad }).success).toBe(false);
+    }
   });
 });

@@ -108,14 +108,14 @@ export function formatRetestComment({
   if (zipFilename) {
     attachmentLines.push(`Günlükler: [^${zipFilename}]`);
   }
-  const markerLine = `_Test kimliği: ${marker}_`;
-  attachmentLines.push(markerLine);
+  attachmentLines.push(`_Test kimliği: ${marker}_`);
   sections.push(attachmentLines.join('\n'));
 
   const full = sections.join('\n\n');
   if (full.length <= MAX_RETEST_COMMENT_CHARS) return full;
 
-  const tail = `\n…\n\n${markerLine}`;
+  // Adım listesi kırpılır; ek göndermeleri kalır, yoksa yüklenen dosyalar yorumda görünmezdi.
+  const tail = `\n…\n\n${attachmentLines.join('\n')}`;
   const budget = Math.max(0, MAX_RETEST_COMMENT_CHARS - tail.length);
   const kept = full.slice(0, budget);
   const cut = kept.lastIndexOf('\n');

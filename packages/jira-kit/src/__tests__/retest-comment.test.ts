@@ -80,14 +80,22 @@ describe('formatRetestComment', () => {
     expect(out).toContain('\n\\----');
   });
 
-  it('uzun yorumu satır sınırında keser ama test kimliğini korur', () => {
+  it('uzun yorumu satır sınırında keser ama ek göndermelerini ve test kimliğini korur', () => {
     const steps = Array.from({ length: 80 }, (_, idx) => `Adım ${idx + 1} ${'uzun tekrar '.repeat(15)}`);
     const out = formatRetestComment({
       ...baseInput,
       steps,
+      requests: ['POST /api/kupon: 200'],
+      zipFilename: 'yeniden-test-a1b2c3.zip',
     });
     expect(out.length).toBeLessThanOrEqual(MAX_RETEST_COMMENT_CHARS);
     expect(out).toContain('_Test kimliği: yeniden-test-a1b2c3_');
-    expect(out).toContain('\n…\n\n_Test kimliği: yeniden-test-a1b2c3_');
+    expect(out.endsWith([
+      '\n…\n',
+      '!yeniden-test-a1b2c3-1.png|thumbnail!',
+      '!yeniden-test-a1b2c3-2.png|thumbnail!',
+      'Günlükler: [^yeniden-test-a1b2c3.zip]',
+      '_Test kimliği: yeniden-test-a1b2c3_',
+    ].join('\n'))).toBe(true);
   });
 });
