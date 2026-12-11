@@ -60,6 +60,11 @@ describe('formatRetestComment', () => {
     expect(redactText(out).sanitized).toBe(out);
   });
 
+  it('uzunluk sınırında bölünen kişisel veriyi ham bırakmaz', () => {
+    const out = formatRetestComment({ ...baseInput, note: `${'a'.repeat(1_990)} tester@example.test` });
+    expect(out).not.toContain('tester@');
+  });
+
   it('not içindeki Jira Wiki Markup enjeksiyonunu (makro, dış görsel, kullanıcı etiketi, bağlantı, başlık) kaçışlar', () => {
     const evil = 'Deneme {code} !http://evil.test/x.png! [~admin] [tıkla|http://evil.test]\nh1. Sahte başlık\n----';
     const out = formatRetestComment({

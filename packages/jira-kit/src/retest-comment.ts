@@ -28,9 +28,8 @@ const inline = (text: string) =>
   escapeWikiInline(truncateAtWordBoundary(text.replace(/\s+/g, ' '), MAX_LINE_CHARS));
 
 function safeNoteLines(raw: string, redactionOptions?: RedactionOptions): string[] {
-  const truncated = raw.trim().slice(0, MAX_RETEST_NOTE_CHARS);
-  if (!truncated) return [];
-  const redacted = redactText(truncated, redactionOptions).sanitized;
+  // Önce maskele, sonra kırp: sınırda bölünen bir sır hiçbir kurala uymaz ve ham kalırdı.
+  const redacted = redactText(raw.trim(), redactionOptions).sanitized.slice(0, MAX_RETEST_NOTE_CHARS);
   const out: string[] = [];
   for (const part of redacted.split(/\r?\n/)) {
     const clean = part.trim();

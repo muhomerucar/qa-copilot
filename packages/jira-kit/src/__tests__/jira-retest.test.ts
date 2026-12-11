@@ -436,6 +436,26 @@ describe('JiraRestClient — Yeniden test (Data Center REST v2)', () => {
     expect(res.errorMessage).toContain('Yorum ekleme izniniz yok ([gizli]).');
   });
 
+  it('kurum giriş sayfası gibi JSON olmayan yanıtta ham ayrıştırma hatası göstermez', async () => {
+    const html = client(vi.fn(async () => new Response('<html>Oturum aç</html>', { status: 200 })) as typeof fetch);
+    for (const request of [
+      html.listRetestStatuses('QA'),
+      html.listRetestIssues({ projectKey: 'QA', statusId: '10100' }),
+      html.getRetestIssue('QA-412'),
+    ]) {
+      const error = await request.catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(RetestError);
+      expect((error as Error).message).toMatch(/: Jira beklenmeyen bir yanıt verdi\. Jira oturumunu ve adresini kontrol et\.$/);
+    }
+  });
+
+  it('çok uzun açıklamalı kaydı reddetmez, kısaltıp gösterir', async () => {
+    const issue = await client(vi.fn(async (url: string | URL | Request) => String(url).includes('/issue/')
+      ? issueJson({ description: 'a'.repeat(60_000) })
+      : new Response(null, { status: 404 })) as typeof fetch).getRetestIssue('QA-412');
+    expect(issue.description).toHaveLength(16_000);
+  });
+
   it('Cloud bağlantısında ağa çıkmadan reddeder', async () => {
     const fetchImpl = vi.fn<typeof fetch>();
     await expect(client(fetchImpl, 'cloud').listRetestStatuses('QA')).rejects.toThrow(RetestError);

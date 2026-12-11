@@ -231,7 +231,8 @@ const JiraUserDisplaySchema = z.object({
 
 const JiraRetestIssueFieldsSchema = z.object({
   summary: z.string().max(1000).nullish(),
-  description: z.string().max(50_000).nullish(),
+  // Jira'nın metin ve ek sınırı kaldırılabilir: uzun kayıt reddedilmez, gösterilirken kısaltılır.
+  description: z.string().nullish(),
   status: z.object({
     id: JiraIdStringSchema.optional(),
     name: z.string().max(200).optional(),
@@ -243,7 +244,7 @@ const JiraRetestIssueFieldsSchema = z.object({
   attachment: z.array(z.object({
     filename: z.string().max(500),
     size: z.number().nonnegative(),
-  })).max(1000).optional(),
+  })).optional(),
 });
 
 const JiraRetestSearchResponseSchema = z.object({
@@ -289,6 +290,13 @@ function formatByteLimit(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${formatByteNumber.format(bytes / (1024 * 1024))} MB`;
   if (bytes >= 1024) return `${formatByteNumber.format(bytes / 1024)} KB`;
   return `${bytes} bayt`;
+}
+
+/** Kurum giriş sayfası (HTML) ya da beklenmeyen yapı testçiye ham ayrıştırma hatası olarak gösterilmez. */
+async function readRetestResponse<T extends z.ZodTypeAny>(res: Response, schema: T, action: string): Promise<z.output<T>> {
+  const parsed = schema.safeParse(await res.json().catch(() => null));
+  if (!parsed.success) throw new RetestError(`${action}: Jira beklenmeyen bir yanıt verdi. Jira oturumunu ve adresini kontrol et.`);
+  return parsed.data as z.output<T>;
 }
 
 function userLabel(user: z.infer<typeof JiraUserDisplaySchema>): string | undefined {
@@ -1078,7 +1086,7 @@ export class JiraRestClient {
       headers: this.jsonHeaders(),
     });
     if (!res.ok) throw this.httpError('Proje durumları alınamadı', res);
-    const groups = RetestProjectStatusesResponseSchema.parse(await res.json());
+    const groups = await readRetestResponse(res, RetestProjectStatusesResponseSchema, 'Proje durumları okunamadı');
     const picked = pickDefaultIssueType(groups, preferredIssueType);
     const preferredNorm = preferredIssueType?.trim().toLowerCase();
     const pickedNorm = picked?.name.trim().toLowerCase();
@@ -1141,7 +1149,7 @@ export class JiraRestClient {
       }),
     });
     if (!res.ok) throw this.httpError('Yeniden test edilecek hatalar alınamadı', res);
-    const data = JiraRetestSearchResponseSchema.parse(await res.json());
+    const data = await readRetestResponse(res, JiraRetestSearchResponseSchema, 'Hata listesi okunamadı');
     const issues = data.issues.map((item) => {
       const f = item.fields;
       const statusIdParsed = RetestNumericIdSchema.safeParse(f?.status?.id ?? '');
@@ -1226,7 +1234,7 @@ export class JiraRestClient {
       throw new RetestError(`${key} kaydı Jira’da bulunamadı (silinmiş olabilir).`);
     }
     if (!issueRes.ok) throw this.httpError(`${key} kaydı okunamadı`, issueRes);
-    const data = JiraRetestIssueResponseSchema.parse(await issueRes.json());
+    const data = await readRetestResponse(issueRes, JiraRetestIssueResponseSchema, `${key} kaydı okunamadı`);
     const f = data.fields;
     const statusIdParsed = RetestNumericIdSchema.safeParse(f.status?.id ?? '');
     const rawDesc = f.description ? unixLines(redactText(f.description).sanitized).trim() : '';
@@ -1245,7 +1253,7 @@ export class JiraRestClient {
       ...(issueTypeName ? { issueTypeName: issueTypeName.slice(0, 200) } : {}),
       ...(rawDesc ? { description: rawDesc.slice(0, 16_000) } : {}),
       issueUrl: this.issueUrl(data.key),
-      ...(f.attachment ? { attachments: f.attachment.map((a) => ({ filename: a.filename, size: Math.trunc(a.size) })) } : {}),
+      ...(f.attachment ? { attachments: f.attachment.slice(0, 1000).map((a) => ({ filename: a.filename, size: Math.trunc(a.size) })) } : {}),
       ...(permissions ? { permissions } : {}),
       ...(attachmentMeta ? { attachmentMeta } : {}),
     });
