@@ -46,6 +46,7 @@ Her bulgu aynı 3 sakin adımdan geçer: **`1. Yakala → 2. Kontrol Et → 3. B
    * **Windows / Linux:** `Alt+Shift+B`
    * *(Kısayol çakışıyorsa Chrome'da `chrome://extensions/shortcuts` sayfasından değiştirebilirsin. Adım 1'deyken de **+ Görüntü çek** veya kısayolla mevcut pakete ek kare ekleyebilirsin.)*
    * *Not:* Kayıtlı sekme arka plandaysa tarayıcı güvenlik kuralı gereği ekran görüntüsü alınamaz; ancak adımlar ve hatalar yine de yakalanır ve panelde nedeni gösterilir.
+6. Kayıt işine yaramayacaksa **Kaydı sil**'e bas. Onaylarsan toplanan adımlar, hatalar ve ekran görüntüleri incelemeye alınmadan silinir; bu işlem geri alınamaz.
 
 ##### Canlı ağ ayrıntıları
 
@@ -59,6 +60,8 @@ Ayrıntısı kaydedilmeyen bir çağrının satırı nedenini söyler. Çağrı 
 Eklenti başlatmadan da doğrudan kanıt toplayabilirsin:
 * **Sürükle-bırak** veya herhangi bir yerdeyken **`⌘V` / `Ctrl+V` ile yapıştır:**
   * Ekran görüntüsü (`.png`, `.jpg`, `.webp`) — EXIF / GPS / cihaz üst verileri yüklenirken otomatik temizlenir.
+  * Yakala adımında dosyayı sayfanın herhangi bir yerine bırakabilirsin.
+  * Yalnız görsel veya mobil log eklediğinde cihaz bilinemez: ortam boş kalır ve **Doğrulanması önerilen noktalar**'da hatırlatılır.
   * Chrome DevTools'tan alınan **`.har`** dosyası.
   * Chrome DevTools → Network → **"Copy as cURL"** metni (veya `cURL veya log metni yapıştır` alanı).
   * **Android Logcat** (`adb logcat`) veya **iOS crash** metin dosyası.
@@ -68,24 +71,27 @@ Eklenti başlatmadan da doğrudan kanıt toplayabilirsin:
 * Her kanıt kategorisi (**Ekran görüntüsü**, **Ağ & konsol hataları**, **Kullanıcı adımları**, **Ortam & ek dosyalar**) onay kutusuyla pakete dahil edilir veya çıkarılır.
 * **Ağ & konsol hataları → İncele:**
   * Tüm başlık ve gövdeler burada da **maskelenmiş** görünür (ham PII gösterilmez).
-  * Aynı `METHOD + yol + durum kodu` hataları `×N` olarak gruplanır.
+  * Aynı `METHOD + yol + durum kodu` hataları `×N` olarak gruplanır. Satırı açınca **Gösterilen tekrar** listesinden her tekrarın kendi ayrıntısına geçebilir, istediğini ana hata yapabilirsin.
   * Satıra tıklayarak maskelenmiş başlık/gövdeyi inceleyebilir, kopyala simgesiyle tek tıkla **maskelenmiş** metni kopyalayabilirsin.
   * Birden çok ağ hatası varsa ilgili satırın ayrıntısında **Ana hata olarak seç** düğmesini kullan. Yerel taslağın otomatik başlığı, gerçekleşen sonucu ve teknik özeti bu olayı kullanır. **AI ile geliştir** ve BYO-Chat'te **İstem kopyala** da bu olayı kanıt sınırı dolsa bile isteme koyar ve taslağın ona göre kurulmasını ister. Düğmeye yeniden basınca otomatik seçime dönersin.
 * **Kullanıcı adımları → İncele:** Konuyla ilgisiz bir adımı satır sonundaki çöp simgesiyle tek tek çıkarabilirsin.
-* **Performans → İncele:** Eklentiyle kayıt yaptıysan bu satır kayıt sırasında ölçülen süreleri gösterir: bir adımdan sonra en uzun bekleme, en yavaş istek ve sayfanın açılış ölçümleri (LCP, CLS, INP). Her satırda **iyi / iyileştirilmeli / kötü** derecesi vardır. "Kötü" bir sonuç varsa satır pakete işaretli gelir; yoksa işaretsiz gelir. Ölçüm senin makinende ve ağında yapılır, laboratuvar ölçümü değildir. Adım beklemesi, adımdan sonraki 1 sn içinde başlayan isteklerin en geç bitenine kadar geçen süredir; kesin neden değil, tahmindir. Web panelinde HAR dosyası eklersen yalnızca yavaş istekler gösterilir. Seçili performans kanıtı rapora ve Jira'ya **Performans** bölümü olarak girer; **AI ile geliştir** de en fazla 5 satırlık özeti görür. Ağ ya da konsol hatası yokken "kötü" sonuç varsa yerel taslak bulgu türünü **Performans** önerir.
-* Canlı kayıtta veya HAR dosyasında bulunan başarılı çağrıları **Ağ istekleri → İncele** bölümünden tek tek seç. Maskelenmiş adres, metot, durum kodu, saat ve süre bulguya eklenir. İçe aktarılan HAR’da uygun kısa JSON yanıtı varsa maskelenmiş kesiti çağrıyla birlikte eklenir. HAR dosyasını da paylaşmak için **Ortam & ek dosyalar** altındaki dosya kutusunu işaretle.
+* **Performans → İncele:** Eklentiyle kayıt yaptıysan bu satır kayıt sırasında ölçülen süreleri gösterir: bir adımdan sonra en uzun bekleme, en yavaş istek ve sayfanın açılış ölçümleri (LCP, CLS, INP). Her satırda **iyi / iyileştirilmeli / kötü** derecesi vardır. "Kötü" bir sonuç varsa satır pakete işaretli gelir; yoksa işaretsiz gelir. Ölçüm senin makinende ve ağında yapılır, laboratuvar ölçümü değildir. Adım beklemesi, adımdan sonraki 1 sn içinde başlayan isteklerin en geç bitenine kadar geçen süredir; kesin neden değil, tahmindir. Web panelinde HAR dosyası eklersen yalnızca yavaş istekler gösterilir. Birden çok yavaş istek varsa tamamı **Yavaş istekler** altında açılır; rapora en yavaşı girer. Seçili performans kanıtı rapora ve Jira'ya **Performans** bölümü olarak girer; **AI ile geliştir** de en fazla 5 satırlık özeti görür. Ağ ya da konsol hatası yokken "kötü" sonuç varsa yerel taslak bulgu türünü **Performans** önerir.
+* Canlı kayıtta veya HAR dosyasında bulunan başarılı çağrıları **Ağ istekleri → İncele** bölümünden seç. Adres, yöntem veya durum koduyla arayabilir, **Tümünü seç** ya da aramadayken **Listelenenleri seç** ile toplu işaretleyebilirsin. Maskelenmiş adres, metot, durum kodu, saat ve süre bulguya eklenir. İçe aktarılan HAR’da uygun kısa JSON yanıtı varsa maskelenmiş kesiti çağrıyla birlikte eklenir. HAR dosyasını da paylaşmak için **Ortam & ek dosyalar** altındaki dosya kutusunu işaretle.
 * **Kısa notun:** Gözlemlediğin hatayı tek cümleyle yazman (ör. *"KAMPANYA50 kuponu uygulanınca 500 dönüyor"*) taslak kalitesini ciddi ölçüde artırır.
 
 ---
 
-### Görselde alan gizle veya vurgula
+### Görseli düzenle
 
 Ekran görüntüsündeki hassas bilgileri görsel düzenleyicide kapatabilirsin.
 
-1. Görselin yanındaki **Gizle veya vurgula** düğmesine tıkla. Bulgu Kaydı adımında görsele **Kanıtı göster** ile ulaşabilirsin.
-2. Üstteki araçlardan birini seç ve görselde istediğin alanın üzerinde sürükle. **Gizle**, hassas alanı pikseller. **Vurgula**, hata bölgesine çerçeve ekler.
-3. Yanlış çizdiysen **Geri al** düğmesini veya **`Ctrl+Z` / `⌘Z`** kısayolunu kullan.
-4. **Kaydet** ile düzenlenmiş görsel önizlemeye, `.zip` paketine ve Jira ekine yansır. Kaydedilen gizleme kalıcıdır.
+1. Görselin yanındaki **Görseli düzenle** düğmesine tıkla. Bulgu Kaydı adımında görsele **Kanıtı göster** ile ulaşabilirsin.
+2. Üstteki araçlardan birini seç ve görselde istediğin alanın üzerinde sürükle. **Gizle**, hassas alanı tek renkle kapatır. **Vurgula**, hata bölgesine çerçeve ekler.
+3. Küçük ayrıntılar için büyüteç düğmeleriyle yakınlaştır. Yakınlaştırma yalnızca ekrandaki görünümü değiştirir.
+4. Yanlış çizdiysen **Geri al** düğmesini veya **`Ctrl+Z` / `⌘Z`** kısayolunu kullan.
+5. **Kaydet** ile düzenlenmiş görsel önizlemeye, `.zip` paketine ve Jira ekine yansır. Kaydetmeden kapatırsan pencere önce sorar.
+
+Kaydedilen gizleme kalıcıdır. Vurguyu sonradan silebilirsin: görseli yeniden aç, görselin altındaki **Vurgu 1** düğmesine bas ve kaydet. Görsel özgün boyutunda kalır; yalnızca uzun kenarı 2560 pikseli aşanlar küçültülür.
 
 Klavyeyle **Tab** ile görsel alanına git ve **Enter** ile seçime başla. Ok tuşları seçimi taşır. **Shift + ok tuşları** boyutunu değiştirir. **Enter** alanı ekler, **Escape** devam eden seçimi iptal eder. Düzenlemeyi bitirince **Kaydet** düğmesine git.
 
@@ -94,9 +100,9 @@ Klavyeyle **Tab** ile görsel alanına git ve **Enter** ile seçime başla. Ok t
 ### Adım 2 — Yerel Gizliliği Kontrol Et
 
 1. Alt çubuktan **Kontrol Et** düğmesine tıkla.
-2. Tüm maskelenen veriler (`[REDACTED:HEADER_SECRET_1]`, `[REDACTED:EMAIL_1]`, `[REDACTED:TCKN_1]` vb.) listelenir; ham hassas değerler ekrana yazılmaz. Her satırın altında verinin nerede bulunduğu yazar (ör. *Ağ hatası POST /api/checkout, istek başlığı (Authorization)* ya da *Test notu*).
+2. Tüm maskelenen veriler (`[REDACTED:HEADER_SECRET_1]`, `[REDACTED:EMAIL_1]`, `[REDACTED:TCKN_1]` vb.) listelenir; ham hassas değerler ekrana yazılmaz. Her satırın altında verinin nerede bulunduğu yazar (ör. *Ağ hatası POST /api/checkout, istek başlığı (Authorization)* ya da *Test notu*). Aynı veri birçok yerde geçiyorsa tek satırda `×N` ile gösterilir; **yerde daha** bağlantısı diğer yerleri açar.
 3. Üstteki **kategori filtre çipleri** (ör. *E-posta*, *İstek başlığı*) ile yalnızca belirli bir türe odaklanabilirsin.
-4. Ekran görüntün varsa hemen üstte kaç alanın gizlendiği görünür. Görseli düzenlemek için **Gizle veya vurgula** düğmesine tıkla.
+4. Ekran görüntün varsa hemen üstte küçük önizlemesi ve kaç alanın gizlendiği görünür. Görseli düzenlemek için **Görseli düzenle** düğmesine tıkla.
 
 ---
 
@@ -106,7 +112,7 @@ Bu ekran **araç-bağımsızdır**; Jira kullanmıyorsan sürecin burada biter:
 1. **Kanıt Kartı & Zaman Çizgisi (*"Neler yaşandı"*):** Ekran görüntünü, hata sayaçlarını ve kronolojik olay izini gözden geçir; çok olay varsa **Tümünü göster** ile genişletebilirsin. Her olayın simgesi türünü gösterir: 🖱 tıklama, ⌨ giriş, gezinme oku, gönderim oku, kilit (gizli alan değeri okunmadı), sunucu simgesi (ağ hatası, kırmızı), terminal (konsol hatası) ve uyarı üçgeni (konsol uyarısı, sarı). Hem adım hem ağ/konsol olayı varsa üstteki **Tümü / Adımlar / Ağ / Konsol** düğmeleriyle yalnızca istediğin türü görebilirsin.
    * Tıklama adımları artık yalnızca "div öğesine tıklandı" demez: butonlar adıyla, öneri/liste/tablo öğeleri ise konumuyla ve ait olduğu alan/bölüm adıyla yazılır (ör. *"Şehir" alanının öneri listesinde 2. seçeneğe tıklandı*). Güvenlik gereği sayfadaki metin okunmaz; bu yüzden hangi öneri satırının seçildiği adımda konumuyla görünür.
    * Bir alana yazdığın değer adıma alan adıyla girer: *"Şehir alanına 'Ankara' değeri girildi"*. Alan adı önce etiketten, sonra `aria-label`, yer tutucu ve `name`/`id` bilgisinden alınır. Değer saklanmadan önce maskelenir. Şifre, kart, CVV, PIN ve tek kullanımlık kod alanlarının değeri hiç okunmaz, adımda `'*****'` yazar. Çok satırlı metin kutularında yalnızca *"değer girildi"* yazar. Ad veya adres gibi bir kalıbı olmayan kişisel bilgiyi maskeleme tanıyamaz: gerçek kişi verisi yazdıysan adımı **Kontrol Et**'te gözden geçir, gerekirse çıkar.
-2. **Başlık, Bulgu türü, Beklenen / Gerçekleşen ve Yazım Tonu:** Başlığı ve türü düzenle. **Beklenen** ve **Gerçekleşen** kutularına kendi gözlemini yaz; boş bırakırsan otomatik üretilen genel metin kullanılır. Yazdıkların rapora girmeden maskelenir (ör. e-posta `[REDACTED:EMAIL_1]` olur; kutuda yazdığın hâliyle kalır). Yeni bir AI/BYO taslağı geldiğinde bu kutular sıfırlanır. Yazım tonu ve biçim, rapor kartının altındaki **Biçim ve yazım tonu** bölümündedir (kapalıyken seçili olanı söyler, ör. *Markdown, standart ton*); başlığa tıklayıp **Standart / Kısa / Teknik** tonlarından birini seç. Elle yazdıkların ton değişince korunur.
+2. **Başlık, Bulgu türü, Beklenen / Gerçekleşen ve Yazım Tonu:** Başlığı ve türü düzenle. **Beklenen** ve **Gerçekleşen** kutularına kendi gözlemini yaz; boş bırakırsan otomatik üretilen genel metin kullanılır. Yazdıkların rapora girmeden maskelenir (ör. e-posta `[REDACTED:EMAIL_1]` olur; kutuda yazdığın hâliyle kalır). Yeni bir AI/BYO taslağı geldiğinde elle yazdıkların korunur; **Öneriye dön** ile taslağın önerisine geçersin. Yazım tonu ve biçim, rapor kartının altındaki **Biçim ve yazım tonu** bölümündedir (kapalıyken seçili olanı söyler, ör. *Markdown, standart ton*); başlığa tıklayıp **Standart / Kısa / Teknik** tonlarından birini seç. Elle yazdıkların ton değişince korunur. Kutular metne göre büyür. Alınmış AI taslağı da korunur; yeni ton sonraki AI taslağında uygulanır.
    * **Temel alanlar açık, ayrıntılar katlanır:** Başlık, tür ve önem, adımlar, Beklenen ve Gerçekleşen her zaman görünür. **Ön değerlendirme**, **Doğrulanması önerilen noktalar**, **Ortam ve maskeleme**, **Biçim ve yazım tonu** ve **Teknik kanıt özeti** kapalı başlar; başlık satırı içeriğin kısa özetini gösterir (ör. *4 veri maskelendi, Chrome 131, macOS 15*). Başlığa tıklayınca açılır; açık bıraktığın bölümler bir sonraki kayıtta da açık gelir.
    * **Yeniden üretme adımları → Düzenle** ile ön koşulları ve adımları değiştirebilirsin. Her satıra bir madde yaz ve **Adımları kaydet**’i seç. Kopya, ZIP ve Jira aynı maskelenmiş listeleri kullanır. **Kısa** yazım tonu yerel taslaktaki adımları korur.
 3. **Kopyalama Biçimi:** **Biçim ve yazım tonu** bölümünü açınca görünen **Kopyalama biçimi** seçeneklerinden **Markdown**, **Düz metin** veya **JSON**'u seç. Seçim yalnızca panoya gideni değiştirir; rapor ekranda düzenlenebilir kalır. Kopyalanacak metni görmek için **Kopyalanacak metni göster**'e bas. Geliştirici için JSON özeti **Teknik kanıt özeti** bölümündedir; **JSON'u kopyala** ile panoya alabilirsin.
@@ -125,7 +131,7 @@ Varsayılan mod **Yerel taslak (çevrimdışı)** olup sıfır ağ çağrısıyl
 | **Yerel taslak (çevrimdışı)** | Gerekmez | Varsayılan. Ağa çıkmaz; kanıtlardan her seferinde aynı taslağı üretir. |
 | **Kendi AI sohbetim (`BYO-Chat`)** | Gerekmez | Adım 3'te **İstem kopyala** → kendi ChatGPT / Claude / Copilot sohbetine yapıştır → dönen yanıtı **Yanıtı yapıştır → Taslağa uygula** ile geri al. Yanıttaki kanıt referansları yalnızca kopyaladığın istemdeki kayıtlardan kabul edilir; yapıştırmadan önce istemi bu panelden kopyala. |
 | **Ollama / LM Studio (yerel, çevrimdışı)** | Gerekmez | Bilgisayarındaki yerel modele (`http://localhost:11434/v1` veya `http://127.0.0.1:1234/v1`) bağlanır; sıfır veri çıkışı. |
-| **Bulut & Kurumsal API'ler** (`OpenAI`, `GitHub Models`, `Anthropic`, `Google Gemini`, `Azure OpenAI`, `Azure Claude`, `OpenAI uyumlu özel sunucu`) | Oturumluk | Bulgu Kaydı’nda **Ayarlar’dan API anahtarı gir** ile anahtar alanını aç. **Bağlantıyı test et** başarılı olunca anahtar oturum belleğine alınır ve aynı bulguya dönersin. |
+| **Bulut & Kurumsal API'ler** (`OpenAI`, `GitHub Models`, `Anthropic`, `Google Gemini`, `Azure OpenAI`, `Azure Claude`, `OpenAI uyumlu özel sunucu`) | Oturumluk | Bulgu Kaydı’nda **Ayarlar’dan API anahtarı gir** ile anahtar alanını aç. **Kaydet** anahtarı ağa çıkmadan oturum belleğine alır. **Bağlantıyı test et** başarılı olursa anahtar yine belleğe alınır ve aynı bulguya dönersin. |
 
 ### Canlı AI Kullanırken Bilmen Gerekenler
 * **AI ile geliştir:** Adım 3'te seçili sağlayıcıya yalnızca yerelde maskelenmiş kanıtları gönderir. Uzun sürerse **İptal** düğmesiyle isteği anında kesebilirsin; sağlayıcı yanıt vermezse uygulama çökmez, sakin bir bildirimle yerel taslağa döner.
@@ -139,8 +145,8 @@ Varsayılan mod **Yerel taslak (çevrimdışı)** olup sıfır ağ çağrısıyl
 Jira kullanıyorsan:
 1. **`Ayarlar`** → **Jira bağlantısı** kartında **Jira'yı bağla**'ya bas. Jira adresini girdiğinde Bulgu ekranında **Jira'ya aktar** kendiliğinden görünür; ayrı bir anahtar yoktur. Jira'yı bırakmak için aynı kartta **Jira bağlantısını kaldır**.
 2. **Jira ortamı** seç:
-   * **Jira Data Center:** Jira adresi + oturumluk **Kişisel Erişim Anahtarı (PAT)**.
-   * **Jira Cloud:** Jira adresi + **Jira Cloud E-posta (zorunlu)** + oturumluk **API Token**.
+   * **Jira Data Center:** Jira adresi + oturumluk **Kişisel erişim anahtarı (PAT)**.
+   * **Jira Cloud:** Jira adresi + **Jira Cloud e-postası (zorunlu)** + oturumluk **API Token**.
 3. Tarayıcı Web Panelinde CORS engeliyle karşılaşırsan yerel Gateway adresini (`http://localhost:8787`) gir veya doğrudan **Chrome / Edge Eklentisi** üzerinden gönder (eklenti CORS olmadan bağlanır).
 4. **Bağlantıyı test et** ile bağlantıyı doğrula.
 5. Adım 3 altındaki **Jira'ya aktar →** düğmesine geç:
@@ -158,11 +164,11 @@ Bu akışı eklentide **Jira Data Center** bağlantısıyla kullanabilirsin. Ön
 
 1. Yan panelde **Koşum kanıtı** sekmesini aç. **Koşum kaydı** alanına Xray’deki Test Execution kaydının Jira anahtarını veya sayısal kimliğini gir. **Test kaydı** alanında o çalıştırmaya bağlı testi seç. Liste alınamazsa Test kaydının Jira anahtarını ya da sayısal kimliğini elle girebilirsin.
 2. Görüntü ekleyeceksen test ettiğin sekme açıkken **Ekran görüntüsü al** düğmesine bas. Panel erişim isterse **Site izni ver** seçeneğini kullan. Bir gönderimde en fazla sekiz görüntü ekleyebilirsin.
-3. Göndermeden önce **Gizle veya vurgula** ile hassas alanları kapatabilir veya ilgili bölgeyi işaretleyebilirsin. Bir eki çıkarmak için **Görüntüyü kaldır** düğmesine bas.
+3. Göndermeden önce **Görseli düzenle** ile hassas alanları kapatabilir veya ilgili bölgeyi işaretleyebilirsin. Bir eki çıkarmak için **Görüntüyü kaldır** düğmesine bas.
 4. Bulgu kaydı’nda hazırladığın bir paket varsa **Bulgu paketinden** grubunda **Maskelenmiş bulgu paketi (.zip)** ve **Okunur özet (.txt)** seçenekleri görünür. **Özeti önizle** ile gönderilecek metni okuyabilir, başlangıçta boş olan kutuları işaretleyerek ekran görüntüsü eklemeden de kaydedebilirsin.
-5. **Koşum yorumu** işaretliyse bulgunun özeti koşumun yorum alanına eklenir. Var olan yorumun altına yazılır, aynı metin ikinci kez eklenmez. **Yorumu önizle** ile gidecek metni okuyabilirsin. Yoruma hangi bilgilerin gireceğini **Ayarlar → Koşum yorumu** kartından seçersin: bulgu özeti, ortam ve tarayıcı, zaman damgası, test adımları, ağ hataları, konsol hataları.
+5. **Koşum yorumu** başlangıçta işaretsizdir. İşaretlersen bulgunun özeti koşumun yorum alanına eklenir. Var olan yorumun altına yazılır, aynı metin ikinci kez eklenmez. **Yorumu önizle** ile gidecek metni okuyabilirsin. Yoruma hangi bilgilerin gireceğini **Ayarlar → Koşum yorumu** kartından seçersin: bulgu özeti, ortam ve tarayıcı, zaman damgası, test adımları, ağ hataları, konsol hataları.
 6. Aynı paketten **Jira kaydı oluştur** ile bir Jira bulgusu oluşturduysan anahtarı paket seçeneklerinin altında görünür. **Jira bulgusunu koşuma bağla** seçeneğini işaretleyerek mevcut Jira kaydını seçtiğin koşuma bağla. Bağlantıyı dosya eklemeden de kaydedebilirsin.
-7. **Koşum sonucu** alanının altında seçtiğin testin mevcut sonucu görünür. Sonucu değiştirmek için bağlı Xray’in sunduğu seçeneklerden birini seç. Örneğin **Geçti (PASS)** ya da ekibinin tanımladığı özel bir statüyü seçebilirsin. Varsayılan **Mevcut sonucu koru** seçeneğiyle yalnızca kanıt veya bulgu bağlantısı ekleyebilirsin. Xray sonuç seçenekleri okunamadığında yalnızca **Geçti (PASS)** ve **Başarısız (FAIL)** görünür. **Koşuma kaydet** düğmesine bas.
+7. **Koşum sonucu** alanının altında seçtiğin testin mevcut sonucu görünür. Sonucu değiştirmek için bağlı Xray’in sunduğu seçeneklerden birini seç. Örneğin **Geçti (PASS)** ya da ekibinin tanımladığı özel bir statüyü seçebilirsin. Varsayılan **Mevcut sonucu koru** seçeneğiyle yalnızca kanıt veya bulgu bağlantısı ekleyebilirsin. Kanıt eklemeden yalnız sonucu da kaydedebilirsin. Xray sonuç seçenekleri okunamadığında yalnızca **Geçti (PASS)** ve **Başarısız (FAIL)** görünür. **Koşuma kaydet** düğmesine bas.
 8. Panel gönderimden sonra Xray’i tekrar okur ve hangi eklerin kayıtlı olduğunu gösterir. Eksik veya doğrulanamamış bir öğe varsa **Koşuma kaydet** ile yeniden dene. Xray’de görünen ekler yinelenmez. Dosyaları koşumun **Execution Evidence** bölümünde açabilirsin.
 
 ---

@@ -111,7 +111,7 @@ Eklentiyle kayıt yaparken bir tıklamadan sonraki bekleme, en yavaş istek ve s
   </picture>
 </p>
 
-Ekran görüntüsünün yanındaki **Gizle veya vurgula** düğmesi düzenleyiciyi açar. **Gizle** hassas alanı kalıcı olarak kapatır, **Vurgula** hata bölgesine çerçeve çizer. Görseldeki yazı otomatik okunmadığı için hangi alanın gizleneceğine sen karar verirsin.
+Ekran görüntüsünün yanındaki **Görseli düzenle** düğmesi düzenleyiciyi açar. **Gizle** hassas alanı kalıcı olarak kapatır, **Vurgula** hata bölgesine çerçeve çizer. Görseldeki yazı otomatik okunmadığı için hangi alanın gizleneceğine sen karar verirsin.
 
 ## Jira kullanıyorsan
 

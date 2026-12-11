@@ -130,7 +130,7 @@ Bir ekran veya bileşen tamamlandı sayılmadan önce şu 4 denetimden geçirilm
 * Odak halkası `--focus-ring` ile global `:focus-visible` kuralından gelir. **`outline: none` yazma**; özel bir bileşende halka kırpılıyorsa `outline-offset` ile çöz.
 * Tüm eylemler klavyeyle erişilebilir ve **gerçek `<button>`** olur (gizli `<input>` içeren `<label>` değil).
 * **Modal/diyalog:** `role="dialog"` + `aria-modal="true"`; açılışta odak diyalog içine girer, `Escape` kapatır, `Tab`/`Shift+Tab` diyalog içinde sarar, kapanınca odak açan öğeye döner. **Odak efektini yalnızca açılış/kapanışa bağla:** `onClose` çoğu zaman satır içi (her render'da yeni kimlik) olduğundan `ref`'te tut, efekt bağımlılığına koyma (aksi halde üst bileşen her yeniden render olduğunda odak çalınır; `BlurModal.test.tsx` bunu korur).
-* **Görsel düzenleyici (`BlurModal`) sınırı:** Yalnızca 2 araç (**Gizle / Blur** varsayılan + **Vurgula / Kutu**); ok, metin, serbest çizim veya dış çizim SDK'sı eklenmez. `blurredAreasCount` yalnızca gerçek pikselleme alanlarını sayar (vurgu kutusu gizlenmiş sayılmaz). Geri alma `Ctrl+Z` / `⌘+Z` iledir; WCAG 2.1.4 gereği modifier'sız tek harfli kısayol eklenmez.
+* **Görsel düzenleyici (`BlurModal`) sınırı:** Yalnızca 2 araç (**Gizle / Blur** varsayılan + **Vurgula / Kutu**); ok, metin, serbest çizim veya dış çizim SDK'sı eklenmez. `blurredAreasCount` yalnızca gerçekten kapatılan alanları sayar (vurgu kutusu gizlenmiş sayılmaz). Pencereyi açan her düğmenin adı **Görseli düzenle**'dir. Gizleme kalıcıdır; vurgu `highlightLayer` ile saklanır ve sonradan silinebilir. `highlightLayer.baseDataUrl` vurgusuz ama **gizlenmiş** görseldir ve paylaşılan pakete girmez (`withoutHighlightLayer`). Kaydedilmemiş değişiklik varken kapatma onay ister. Geri alma `Ctrl+Z` / `⌘+Z` iledir; WCAG 2.1.4 gereği modifier'sız tek harfli kısayol eklenmez.
 * Bildirimler kalıcı bir `aria-live` bölgesinde gösterilir; hata mesajı geçici toast'a değil, satır içi `role="alert"` alanına yazılır.
 * Stepper: `<ol>`, geçerli adım `aria-current="step"`, tamamlanan adım ekran okuyucuya "(tamamlandı)" der (yalnızca renk/ikonla anlatma).
 
@@ -185,7 +185,7 @@ Bir ekran veya bileşen tamamlandı sayılmadan önce şu 4 denetimden geçirilm
 
 ## 11. Bundle Bütçesi
 
-* Side Panel: JS ≤ 640 KB, CSS ≤ 50 KB, font ≤ 240 KB; sayfaya enjekte edilen betikler ≤ 30 KB (`apps/extension/scripts/build-extension.mjs`, aşılırsa build düşer). Güncel ölçüm `pnpm build:ext` çıktısındadır. Bütçe büyük bir bağımlılığın sessizce girmesini yakalamak içindir; özellik kodu için bayt pazarlığı yapılmaz, ama yeni bağımlılık eklerken boyutuna bak.
+* Side Panel: açılışta JS ≤ 660 KB (sonradan yüklenenlerle ≤ 700 KB), CSS ≤ 54 KB, font ≤ 240 KB; sayfaya enjekte edilen betikler ≤ 30 KB (`apps/extension/scripts/build-extension.mjs`, aşılırsa build düşer). Güncel ölçüm `pnpm build:ext` çıktısındadır. Bütçe büyük bir bağımlılığın sessizce girmesini yakalamak içindir; özellik kodu için bayt pazarlığı yapılmaz, ama yeni bağımlılık eklerken boyutuna bak.
 * Derleme hedefi `manifest.json` `minimum_chrome_version`'dan gelir (114, Side Panel API) ve lisans yorumları dosya sonunda tekilleştirilir (`legalComments: 'eof'`); bu iki ayar ≈ 11 KB JS kazandırır, geri alma.
 * Aşılırsa önce neyin büyüdüğünü bul (yeni bağımlılık? tüm font alt kümeleri? ölü/yinelenen kural?). Bütçeyi yükseltmek son çaredir ve **kullanıcı kararıdır**; gerekçesi `build-extension.mjs` içindeki bütçe yorumuna yazılır (geçmiş artışlar orada ve git log'da).
 

@@ -14,7 +14,9 @@ Tasarım becerisinin iki temeline hizmet eder (`qa-copilot-design` §1): ilk kez
 | Üç nokta tek karakterdir | `Yakalanıyor…`, `Seçiniz…`, `https://…` | `Yakalanıyor...` |
 | Akış ekranlarında teknik/İngilizce terim yok (Ayarlar hariç) | `Oturum hedefi`, `Alan gizle`, `Kopyalama biçimi` | `Oturum hedefi (charter)`, `Blur`, `Preview`, `Mock`, `endpoint`, `Offline` |
 | Düğme, başlık ve etiket cümle düzenindedir (Ayarlar dahil) | `Raporu kopyala`, `Bulgu başlığı`, `Jira bağlantısı (isteğe bağlı)` | `Raporu Kopyala`, `Bulgu Başlığı`, `Jira Bağlantısı (Opsiyonel)` |
+| Orta nokta (`·`) ile metin birleştirilmez | `Chrome 131, macOS 15` | `Chrome 131 · macOS 15` |
 
+* Tarama `packages/ui/src` altındaki tüm arayüz kodunu TypeScript çözümleyicisiyle okur: satıra bölünen, `{…}` ile karışan ve tek kelimelik JSX metni de denetlenir. Cümle içinde düğme adı geçiyorsa `<strong>` içine al.
 * Yasak listesi testtedir (`FLOW_BANNED`). Yeni bir sızıntı bulunca listeye ekle ve **olumlu + olumsuz** örneğini "kuralın kendisi" bloğuna yaz.
 * Biçim ve ürün adları terim sayılmaz, olduğu gibi yazılır: **HAR, cURL, JSON, Markdown, Jira, AI, API, URL**, ayrıca yerleşik kullanım olan **log**.
 * Cümle düzeninin istisnaları testteki `PROPER` listesindedir: özel adlar (Jira, Markdown, Logcat, ChatGPT, Jira Cloud / Data Center / Wiki…), tuş adları (Enter, Tab, Shift) ve ekran adı **Ayarlar**. Tamamı büyük harfli kısaltmalar (HAR, TCKN, PAT) kendiliğinden geçer. Noktadan veya iki noktadan sonra yeni cümle başlar.
