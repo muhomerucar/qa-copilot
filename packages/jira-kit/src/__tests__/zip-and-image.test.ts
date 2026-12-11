@@ -146,6 +146,19 @@ describe('createEvidenceZip — son kapı ve güvenli dosya adları', () => {
     expect(audit.finalGateRedactions).toBeGreaterThan(0);
   });
 
+  it('görselin vurgusuz ara hâli arşive girmez', () => {
+    const { zip } = zipOf(bundle({
+      files: [{
+        id: 'shot', name: 'a.png', mimeType: 'image/png', sizeBytes: 3, kind: 'screenshot', dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        highlightLayer: { baseDataUrl: 'data:image/png;base64,VGFiYW4tZ8O2cnNlbA==', areas: [{ x: 1, y: 1, w: 9, h: 9 }] },
+      }],
+    }));
+    const all = Object.values(zip).map((bytes) => strFromU8(bytes, true)).join('\n');
+    expect(all).not.toContain('VGFiYW4t');
+    expect(all).not.toContain('Taban-');
+    expect(all).not.toContain('highlightLayer');
+  });
+
   it('negatif: zaten maskeli bundle’da son kapı ek maskeleme yapmaz (finalGateRedactions = 0)', () => {
     const { zip } = zipOf(bundle({ userNote: 'ahmet@test.internal' }));
     const audit = JSON.parse(strFromU8(zip['redaction-audit.json']!));

@@ -46,12 +46,12 @@ async function reportText(): Promise<string> {
 }
 
 describe('HAR içe aktarma: ortam HAR\'ın kaynağından gelir', () => {
-  it('boş uygulamaya yüklenen HAR\'ın ortamı Firefox 133 · Windows ve sayfa adresidir; panelin tarayıcısı yazılmaz', async () => {
+  it('boş uygulamaya yüklenen HAR\'ın ortamı Firefox 133, Windows ve sayfa adresidir; panelin tarayıcısı yazılmaz', async () => {
     const { container } = render(<AppShell bridge={bridge()} />);
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     fireEvent.change(input, { target: { files: [new File([HAR], 'kayit.har', { type: 'application/json' })] } });
     const text = await reportText();
-    expect(text).toContain('Firefox 133 · Windows 10/11 · https://shop.test/checkout');
+    expect(text).toContain('Firefox 133, Windows 10/11, https://shop.test/checkout');
     expect(text).not.toMatch(/HappyDOM|Linux/); // test ortamının (paneli açan tarayıcının) bilgisi
   });
 
@@ -62,7 +62,7 @@ describe('HAR içe aktarma: ortam HAR\'ın kaynağından gelir', () => {
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
     fireEvent.change(input, { target: { files: [new File([leaky], 'kayit.har', { type: 'application/json' })] } });
     const text = await reportText();
-    expect(text).toContain('Firefox 133 · Windows 10/11 · https://shop.test/checkout?token=');
+    expect(text).toContain('Firefox 133, Windows 10/11, https://shop.test/checkout?token=');
     expect(text).not.toContain(secret);
   });
 
@@ -72,7 +72,7 @@ describe('HAR içe aktarma: ortam HAR\'ın kaynağından gelir', () => {
     fireEvent.change(input, { target: { files: [new File([HAR], 'kayit.har', { type: 'application/json' })] } });
     await screen.findByText(/HAR ayrıştırıldı/);
     const text = await reportText();
-    expect(text).toContain('Chrome 131 · macOS 15');
+    expect(text).toContain('Chrome 131, macOS 15');
     expect(text).not.toContain('Firefox 133');
   });
 });

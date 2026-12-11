@@ -15,7 +15,7 @@ function draft(overrides: Partial<FindingReport> = {}): FindingReport {
     severity: 'high',
     suspectedLayer: 'backend',
     triageReasoning: 'POST /api/cart/coupon 500 döndü (n1).',
-    environmentSummary: 'Chrome 131 · macOS 15',
+    environmentSummary: 'Chrome 131, macOS 15',
     preconditions: ['Sepette ürün vardır.'],
     stepsToReproduce: ['Kupon kodunu uygula.'],
     expectedResult: 'İndirim uygulanır.',
@@ -64,7 +64,7 @@ describe('Jira Wiki Markup — kanıt/LLM metni kaçışlanır (enjeksiyon yok)'
 
   it('negatif: sıradan Türkçe metin, parantez, tire ve eğik çizgi değişmez', () => {
     const wiki = formatJiraWikiMarkup(draft());
-    expect(wiki).toContain('Chrome 131 · macOS 15');
+    expect(wiki).toContain('Chrome 131, macOS 15');
     expect(wiki).toContain('POST /api/cart/coupon 500 döndü (n1).');
     expect(wiki).toContain('h2. [WEB] POST /api/cart/coupon HTTP 500 hatası'.replace('[WEB]', '\\[WEB\\]'));
   });
@@ -92,7 +92,7 @@ describe('Standart Markdown — enjeksiyon ve fence kırma önlenir', () => {
   it('negatif: sıradan metin ve (n1) gibi parantezler değişmez', () => {
     const md = formatStandardMarkdown(draft());
     expect(md).toContain('POST /api/cart/coupon 500 döndü (n1).');
-    expect(md).toContain('Chrome 131 · macOS 15');
+    expect(md).toContain('Chrome 131, macOS 15');
   });
 });
 

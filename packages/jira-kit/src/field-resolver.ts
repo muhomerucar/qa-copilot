@@ -92,7 +92,7 @@ function extractAutoFill(
       raw = bundle.environment.os;
       break;
     case 'bundle.environment.device':
-      raw = [bundle.environment.device, bundle.environment.os].filter(Boolean).join(' · ') || undefined;
+      raw = [bundle.environment.device, bundle.environment.os].filter(Boolean).join(', ') || undefined;
       break;
     case 'static':
       return undefined;

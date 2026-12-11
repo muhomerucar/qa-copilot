@@ -158,6 +158,33 @@ describe('Xray koşum kanıtı', () => {
   });
 });
 
+describe('Xray koşumunda yalnız sonuç', () => {
+  const statusOnly = { ...input, outcome: { status: 'FAIL' }, screenshots: [] };
+
+  it('kanıtsız sonuç seçimi geçerlidir; hiçbir şey değiştirmeyen istek reddedilir', () => {
+    expect(ExecutionEvidenceInputSchema.safeParse(statusOnly).success).toBe(true);
+    expect(ExecutionEvidenceInputSchema.safeParse({ ...statusOnly, outcome: 'PASS' }).success).toBe(true);
+    expect(ExecutionEvidenceInputSchema.safeParse({ ...statusOnly, outcome: 'keep' }).success).toBe(false);
+  });
+
+  it('yalnız statüyü yazar ve sonucu yeniden okuyarak doğrular', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(run))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ ...run, status: 'FAIL' }));
+    await expect(client(fetchImpl).saveExecutionEvidence(statusOnly)).resolves.toEqual({
+      executionKey: 'QA-10', scenarioKey: 'QA-20', outcome: { status: 'FAIL' }, evidenceResults: [], outcomeStatus: 'confirmed',
+    });
+    expect(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string)).toEqual({ status: 'FAIL' });
+  });
+
+  it('negatif: Jira Cloud bağlantısında ağa çıkmadan reddedilir', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    await expect(client(fetchImpl, 'cloud').saveExecutionEvidence(statusOnly)).rejects.toThrow('Data Center');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
 describe('Xray koşumuna bulgu paketi', () => {
   it('geçerli dosyaları görüntüsüz kabul eder, eski isteklerde dosya listesi boştur', () => {
     expect(ExecutionEvidenceInputSchema.parse(filesOnly)).toEqual(filesOnly);

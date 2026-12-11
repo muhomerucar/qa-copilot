@@ -68,7 +68,7 @@ function formatEnvironment(bundle: EvidenceBundle): string {
     env.viewport,
     env.url,
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : `Platform: ${bundle.channel}`;
+  return parts.length > 0 ? parts.join(', ') : `Platform: ${bundle.channel}`;
 }
 
 function inferLayerSeverityCategory(bundle: EvidenceBundle, preferredNetworkError?: NetworkError): {
@@ -223,6 +223,10 @@ export function buildDraftFromBundle(
   }
   if (sanitizedBundle.steps.length === 0) {
     missingInformation.push('Otomatik tıklama adımı yok; yeniden üretme adımlarını gözden geçir.');
+  }
+  const { browser, os, device } = sanitizedBundle.environment;
+  if (!browser && !os && !device) {
+    missingInformation.push('Ortam bilgisi yok; cihaz, tarayıcı ve sürümü ekle.');
   }
 
   const technicalSummary =

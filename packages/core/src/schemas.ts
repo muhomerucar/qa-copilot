@@ -104,6 +104,18 @@ export const EvidenceFileKindSchema = z.enum([
   'text',
 ]);
 
+/**
+ * Sonradan silinebilen vurgular. `baseDataUrl` görselin vurgusuz hâlidir; gizlenen alanlar onda da kapalıdır.
+ * Yalnızca düzenleyici kullanır, paylaşılan pakete girmez (`withoutHighlightLayer`).
+ */
+export const HighlightLayerSchema = z.object({
+  baseDataUrl: z.string().min(1),
+  areas: z.array(z.object({
+    x: z.number().nonnegative(), y: z.number().nonnegative(), w: z.number().positive(), h: z.number().positive(),
+  })).min(1),
+});
+export type HighlightLayer = z.infer<typeof HighlightLayerSchema>;
+
 export const EvidenceFileSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -115,8 +127,16 @@ export const EvidenceFileSchema = z.object({
   blurredAreasCount: z.number().int().nonnegative().optional(),
   /** İstekleri tek tek sunulan HAR eki ayrıca işaretlenerek paylaşılır. */
   requiresExplicitSelection: z.boolean().optional(),
+  highlightLayer: HighlightLayerSchema.optional(),
 });
 export type EvidenceFile = z.infer<typeof EvidenceFileSchema>;
+
+/** Paylaşılacak dosya: düzenleyicinin ara katmanı çıkarılır, yalnızca kaydedilen görsel kalır. */
+export function withoutHighlightLayer(file: EvidenceFile): EvidenceFile {
+  if (!file.highlightLayer) return file;
+  const { highlightLayer: _layer, ...shared } = file;
+  return shared;
+}
 
 /** Tek bir bulgu paketinde bellek, IndexedDB ve .zip sınırlarını aşmadan toplanabilecek en fazla ekran görüntüsü. */
 export const MAX_BUNDLE_SCREENSHOTS = 8;
@@ -221,6 +241,8 @@ export const FindingReviewSchema = z.object({
   primaryNetworkErrorIndex: z.number().int().nonnegative().optional(),
   /** Gizlilik kontrolünün yapıldığı kapsamın parmak izi (UI `reviewScopeKey`); yoksa kontrol yapılmadı. */
   reviewedKey: z.string().max(64).optional(),
+  /** Yazım tonu (yok = standart). Değerler jira-kit `DraftTone` ile aynıdır. */
+  tone: z.enum(['standard', 'short', 'technical']).optional(),
   /** Testçinin yazdığı oturum özeti başlığı (null/yok = bulgu başlığı kullanılır). Saklanırken maskelenir. */
   sessionCharterTitle: z.string().max(FINDING_REVIEW_CHARTER_MAX).nullable().optional(),
   /** Son AI/BYO-Chat taslağı (maskelenmiş). Yoksa yerel taslak kullanılır. */

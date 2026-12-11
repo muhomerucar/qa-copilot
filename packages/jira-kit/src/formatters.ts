@@ -197,6 +197,11 @@ export function formatPlainText(draft: BugDraft, { compact = false }: { compact?
     lines.push('', 'AĞ İSTEKLERİ', ...requests.map((request) => `- ${flattenLines(request)}`));
   }
 
+  const performance = nonEmpty(draft.performanceLines ?? []);
+  if (performance.length > 0) {
+    lines.push('', JIRA_SECTION_TITLES.performance.toLocaleUpperCase('tr-TR'), ...performance.map((line) => `- ${flattenLines(line)}`));
+  }
+
   if (draft.technicalEvidenceJson) {
     lines.push('');
     lines.push('TEKNİK KANIT ÖZETİ (MASKELENMİŞ)');
@@ -237,22 +242,26 @@ export interface EnvironmentParts {
   details: string;
 }
 
+/** Ortam satırının parçaları. Önceki sürümlerde saklanan taslaklar parçaları orta noktayla ayırır; ikisi de okunur. */
+export function environmentParts(summary: string): string[] {
+  return flattenLines(summary)
+    .split(/\s*·\s*|,\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 /**
- * `environmentSummary` ("Chrome 131 · macOS 15 · 1440×900 · https://alan/yol") satırını ayırır. Adres
+ * `environmentSummary` ("Chrome 131, macOS 15, 1440×900, https://alan/yol") satırını ayırır. Adres
  * varsa kök adresi (`origin`) ayrıca verilir: geliştirici hatanın hangi ortamda (test/staging) olduğunu
  * ilk bakışta görür. Kimlik bilgisi içeren adresten kök adres üretilmez.
  */
 export function splitEnvironmentSummary(summary: string): EnvironmentParts {
-  const flat = flattenLines(summary);
-  const match = /https?:\/\/[^\s·]+/i.exec(flat);
-  if (!match) return { details: flat };
-  const pageUrl = match[0];
-  const details = flat
-    .replace(pageUrl, '')
-    .split('·')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(' · ');
+  const parts = environmentParts(summary);
+  const match = /https?:\/\/[^\s·]+/i.exec(parts.join(', '));
+  if (!match) return { details: parts.join(', ') };
+  // Adresin kendi virgülü korunur; yalnız ayraç olan sondaki virgül atılır
+  const pageUrl = match[0].replace(/,$/, '');
+  const details = parts.map((part) => part.replace(pageUrl, '').trim()).filter(Boolean).join(', ');
   let baseUrl: string | undefined;
   try {
     const parsed = new URL(pageUrl);

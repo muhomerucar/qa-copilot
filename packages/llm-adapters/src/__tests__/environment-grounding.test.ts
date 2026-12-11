@@ -52,7 +52,7 @@ describe('AI taslağı: ortam satırı yakalanan ortamdan gelir', () => {
   it('modelin yazdığı ortam yerine maskelenmiş paketteki tarayıcı, sürüm ve işletim sistemi yazılır', () => {
     const { sanitized, report } = redactEvidenceBundle(bundle());
     const draft = sanitizeBugDraftOutput(parseJsonBugDraft(JSON.stringify(MODEL_DRAFT)), sanitized, report);
-    expect(draft.environmentSummary).toMatch(/^Edge 131 · Windows 11 · 1440×900 · https:\/\/shop\.test\/checkout/);
+    expect(draft.environmentSummary).toMatch(/^Edge 131, Windows 11, 1440×900, https:\/\/shop\.test\/checkout/);
     expect(draft.environmentSummary).not.toContain('Chrome 120');
     expect(draft.environmentSummary).not.toContain(secretToken); // adresteki gizli değer maskeli kalır
   });
@@ -61,7 +61,7 @@ describe('AI taslağı: ortam satırı yakalanan ortamdan gelir', () => {
     const { environmentSummary: _drop, ...withoutEnv } = MODEL_DRAFT;
     const parsed = parseJsonBugDraft(JSON.stringify(withoutEnv));
     const { sanitized, report } = redactEvidenceBundle(bundle());
-    expect(sanitizeBugDraftOutput(parsed, sanitized, report).environmentSummary).toContain('Edge 131 · Windows 11');
+    expect(sanitizeBugDraftOutput(parsed, sanitized, report).environmentSummary).toContain('Edge 131, Windows 11');
   });
 
   it('yanıt sözleşmesi ortamı modelden istemez; yazmamasını söyler', () => {
@@ -73,7 +73,7 @@ describe('AI taslağı: ortam satırı yakalanan ortamdan gelir', () => {
 describe('BYO-Chat: ortam kopyalama anındaki maskelenmiş paketten gelir', () => {
   it('kopyalanan istem ortam satırını kayda geçirir; yapıştırılan yanıtın ortamı onunla değişir', () => {
     const copied = buildCopyableByoChatPrompt(bundle());
-    expect(copied.environmentSummary).toMatch(/^Edge 131 · Windows 11/);
+    expect(copied.environmentSummary).toMatch(/^Edge 131, Windows 11/);
     expect(copied.environmentSummary).not.toContain(secretToken);
 
     const draft = parseByoChatResponse(JSON.stringify(MODEL_DRAFT), copied);

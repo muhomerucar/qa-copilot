@@ -158,3 +158,27 @@ it('Gateway koşum yorumunu iletir; doğrulanamayan yorumu denetim kaydında kı
   expect(onAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'jira.execution-evidence', status: 'partial' }));
   expect(JSON.stringify(onAudit.mock.calls)).not.toMatch(/Yeni yorum|Önceki not/);
 });
+
+it('Gateway kanıtsız koşum sonucunu yalnız Data Center için iletir; değişiklik içermeyen isteği reddeder', async () => {
+  const run = { id: 40, testExecKey: 'QA-10', testKey: 'QA-20', status: 'TODO', evidences: [] };
+  const fetchImpl = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(run))
+    .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    .mockResolvedValueOnce(Response.json({ ...run, status: 'PASS' }));
+  const app = createGatewayApp({ allowedJiraOrigins: ['https://jira.corp'], fetchImpl });
+  const send = (outcome: unknown, target = 'data-center') => app.request('/api/v1/jira/execution-evidence', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Jira-Pat': 'test-pat' },
+    body: JSON.stringify({
+      baseUrl: 'https://jira.corp', target,
+      payload: { executionId: 'QA-10', scenarioId: 'QA-20', outcome, screenshots: [] },
+    }),
+  });
+  expect((await send('keep')).status).toBe(400);
+  expect((await send({ status: 'PASS' }, 'cloud')).status).toBe(400);
+  expect(fetchImpl).not.toHaveBeenCalled();
+  const response = await send({ status: 'PASS' });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ outcomeStatus: 'confirmed', evidenceResults: [] });
+  expect(JSON.parse(fetchImpl.mock.calls[1]![1]!.body as string)).toEqual({ status: 'PASS' });
+});

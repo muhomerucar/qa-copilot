@@ -59,7 +59,7 @@ const BYO_RESPONSE = JSON.stringify({
 });
 
 /** Örnek vakada yakalanan ortam; sohbet yanıtı bunu yalnızca "Chrome 131" diye kısaltıyor. */
-const CAPTURED_ENV = 'Chrome 131 · macOS 15 · 1440×900 · https://shop.test.internal/checkout';
+const CAPTURED_ENV = 'Chrome 131, macOS 15, 1440×900, https://shop.test.internal/checkout';
 
 const stepBtn = (name: RegExp) => screen.getAllByRole('button', { name })[0]!;
 

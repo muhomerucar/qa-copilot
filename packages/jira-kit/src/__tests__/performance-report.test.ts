@@ -7,6 +7,7 @@ import {
   formatJiraCloudAdf,
   formatJiraCloudMarkdown,
   formatJiraWikiMarkup,
+  formatPlainText,
   formatStandardMarkdown,
   performanceReportLines,
 } from '../index.js';
@@ -77,6 +78,13 @@ describe('performans: rapor ve Jira bölümü (docs/15)', () => {
     expect(formatStandardMarkdown(draft)).toContain(`### ${title}`);
     expect(JSON.stringify(formatJiraCloudAdf(draft))).toContain('6,3 sn bekleme');
     expect(formatJiraWikiMarkup(draftOf(bundle()))).not.toContain(title);
+  });
+
+  it('düz metin kopyası ölçümleri taşır; ölçüm yoksa bölüm açılmaz', () => {
+    const text = formatPlainText(draftOf(bundle({ performance: slow })));
+    expect(text).toContain('PERFORMANS (BU OTURUMDA, BU MAKİNEDE ÖLÇÜLDÜ)\n- kötü: Ödemeyi tamamla');
+    expect(text).toContain('- kötü: En yavaş istek: POST https://shop.test/api/odeme 6,1 sn');
+    expect(formatPlainText(draftOf(bundle()))).not.toContain('PERFORMANS');
   });
 
   it('model performans satırı yazamaz (yanıt şeması bu alanı tanımaz)', () => {

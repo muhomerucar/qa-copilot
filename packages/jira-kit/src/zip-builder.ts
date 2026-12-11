@@ -104,7 +104,7 @@ export function createEvidenceZip(
       JSON.stringify(
         {
           ...gatedBundle,
-          files: gatedBundle.files.map(({ dataUrl: _omit, ...rest }) => rest),
+          files: gatedBundle.files.map(({ dataUrl: _omit, highlightLayer: _layer, ...rest }) => rest),
         },
         null,
         2,

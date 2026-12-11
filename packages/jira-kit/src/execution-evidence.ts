@@ -91,9 +91,10 @@ export const ExecutionEvidenceInputSchema = ExecutionRunIdsSchema.extend({
     ),
   }).strict()).max(MAX_BUNDLE_SCREENSHOTS),
   files: z.array(ExecutionEvidenceFileSchema).max(2).default([]),
-}).strict().refine(({ screenshots, files, defectKey, comment }) => {
+}).strict().refine(({ outcome, screenshots, files, defectKey, comment }) => {
   const items = [...screenshots, ...files];
-  return (items.length > 0 || defectKey !== undefined || comment !== undefined) &&
+  // Yalnız sonuç da kaydedilebilir; hiçbir şey değiştirmeyen istek geçersizdir
+  return (items.length > 0 || defectKey !== undefined || comment !== undefined || outcome !== 'keep') &&
     items.reduce((total, item) => total + item.data.length, 0) <= MAX_EXECUTION_EVIDENCE_BASE64_CHARS &&
     new Set(items.map((item) => item.filename)).size === items.length;
 });
